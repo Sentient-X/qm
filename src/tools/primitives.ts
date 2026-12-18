@@ -400,7 +400,7 @@ export interface ToolContext extends SurfaceToolDeps {
 
 interface SurfaceSearchToolOpts {
   limit?: number;
-  source?: "mirror" | "slack";
+  source?: "mirror" | "slack" | "raven";
 }
 
 interface SurfacePostOpts {

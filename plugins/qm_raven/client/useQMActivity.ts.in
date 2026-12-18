@@ -1,0 +1,32 @@
+import { useFrappeEventListener } from "frappe-react-sdk";
+import { useEffect, useState } from "react";
+
+type Activity = { channel: string; id: string; active: boolean };
+
+export function useQMActivity(channel: string) {
+  const [jobs, setJobs] = useState<Record<string, number>>({});
+  useEffect(() => setJobs({}), [channel]);
+  useFrappeEventListener("qm_raven_activity", (event: Activity) => {
+    if (event.channel !== channel) return;
+    setJobs((previous) => {
+      const next = { ...previous };
+      if (event.active) next[event.id] = Date.now() + 12000;
+      else delete next[event.id];
+      return next;
+    });
+  });
+  const deadlines = Object.values(jobs);
+  const first = Math.min(...deadlines);
+  useEffect(() => {
+    if (!Number.isFinite(first)) return;
+    const timer = setTimeout(
+      () => {
+        setJobs((current) => Object.fromEntries(Object.entries(current).filter(([, until]) => until > Date.now())));
+      },
+      Math.max(0, first - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [first, jobs]);
+  if (!deadlines.length) return "";
+  return deadlines.length === 1 ? "QM is working…" : `QM is working on ${deadlines.length} requests…`;
+}

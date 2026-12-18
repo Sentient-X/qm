@@ -1,18 +1,23 @@
 import { z } from "zod";
 import { inTenant } from "../../tenants/claim.ts";
-import { isTenantId } from "../../tenants/context.ts";
+import { boundTenant, isTenantId } from "../../tenants/context.ts";
 import { tenantSettings } from "../../tenants/settings.ts";
 import { publicFetch, type AddressFetch } from "../../util/network.ts";
 import { GenericChatHttpError, type GenericChatClient, GENERIC_CHAT_CLAIM_MS } from "../generic-chat/client.ts";
 import { signedGenericChatHandler } from "../generic-chat/inbound.ts";
 import {
+  RAVEN,
+  genericChatMessageId,
+  genericChatTs,
+  genericChatMessageIdSchema,
+  genericChatFileSchema,
   ACCOUNT_HEADER,
   SIGNATURE_HEADER,
   TIMESTAMP_HEADER,
   signGenericChatRequest,
 } from "../generic-chat/protocol.ts";
 
-export const RAVEN_HOST = { surface: "raven", label: "Raven", nativeFiles: true } as const;
+export const RAVEN_HOST = { surface: RAVEN, label: "Raven", nativeFiles: true } as const;
 const path = "/api/method/qm_raven.api.dispatch";
 
 export function ravenInbound(
@@ -47,6 +52,8 @@ export function ravenInbound(
 
 export function createRavenClient(send: AddressFetch = publicFetch): GenericChatClient {
   async function call(account: string, operation: string, data: object) {
+    if (boundTenant() && boundTenant() !== account)
+      throw new GenericChatHttpError(403, "Raven is not bound to this workspace");
     const { raven, serving } = tenantSettings(account);
     if (!raven || serving === false) throw new GenericChatHttpError(403, "Raven is not bound to this workspace");
     const body = JSON.stringify({ operation, data });
@@ -78,7 +85,75 @@ export function createRavenClient(send: AddressFetch = publicFetch): GenericChat
     delete: (account, message) => call(account, "delete", message),
     pin: (account, message) => call(account, "pin", message),
     typing: (account, state) => call(account, "typing", state),
-    react: (account, message, change) => call(account, "react", { ...message, ...change }),
+    react: (account, message, change) => {
+      const tone = message.skin_tone;
+      const emoji =
+        tone && tone >= 2 && tone <= 6
+          ? change.emoji.replace(/\uFE0F$/u, "") + String.fromCodePoint(0x1f3fb + tone - 2)
+          : change.emoji;
+      return call(account, "react", { ...message, ...change, emoji });
+    },
+    async resolveChat(where, target) {
+      return z
+        .object({
+          chat: z
+            .string()
+            .regex(/^[a-zA-Z0-9_-]+$/)
+            .optional(),
+          members: z.array(z.string()).min(1),
+        })
+        .parse(await call(where.account, "resolve", { chat_id: where.chat, ...target }));
+    },
+    async attachment(where, { viewer, ts, channelName }) {
+      return genericChatFileSchema.parse(
+        await call(where.account, "attachment", {
+          chat_id: where.chat,
+          thread_id: channelName ? undefined : where.thread,
+          viewer,
+          channel_name: channelName,
+          message_id: genericChatMessageIdSchema.parse(genericChatMessageId(ts)),
+        }),
+      );
+    },
+    async history(where, { viewer, before, count, channelName, match, searchAll }) {
+      const result = await call(where.account, "history", {
+        chat_id: where.chat,
+        thread_id: channelName || searchAll ? undefined : where.thread,
+        channel_name: channelName,
+        match,
+        search_all: searchAll,
+        viewer,
+        count,
+        before_id: before ? genericChatMessageIdSchema.parse(genericChatMessageId(before)) : undefined,
+      });
+      const { messages, hasMore } = z
+        .object({
+          messages: z.array(
+            z.object({
+              id: genericChatMessageIdSchema,
+              created_at: z.iso.datetime({ offset: true }),
+              parent: z
+                .object({ id: genericChatMessageIdSchema, created_at: z.iso.datetime({ offset: true }) })
+                .optional(),
+              name: z.string(),
+              text: z.string(),
+              isSelf: z.boolean(),
+              files: z.array(z.string()),
+              reactions: z.array(z.object({ name: z.string(), count: z.number() })),
+            }),
+          ),
+          hasMore: z.boolean(),
+        })
+        .parse(result);
+      return {
+        messages: messages.map(({ id, created_at, parent, ...m }) => ({
+          ...m,
+          ts: genericChatTs(created_at, id),
+          ...(parent ? { parentTs: genericChatTs(parent.created_at, parent.id) } : {}),
+        })),
+        hasMore,
+      };
+    },
     async downloadFile(account, file) {
       const result = await call(account, "download", { message_id: file.id });
       return Buffer.from(z.string().parse(result.content), "base64");

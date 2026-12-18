@@ -4,6 +4,7 @@ import type { DurableMap } from "../persistence/durable-map.ts";
 import type { DeliveryStore } from "../delivery/delivery-store.ts";
 import { claimThenBind } from "../tenants/claim.ts";
 import { principalDestination } from "../reach/reach.ts";
+import { RAVEN } from "./generic-chat/protocol.ts";
 import { approvalDeliveryKey } from "./approval-cards.ts";
 import { surfaceFiredSession } from "../sessions/session-syscalls.ts";
 import type { SessionStore } from "../sessions/session-store.ts";
@@ -92,7 +93,9 @@ export function createApprovalStore(
       }),
     );
     const apart = new Set(
-      routed.filter(({ destination }) => destination?.type !== "principal").map(({ homed }) => homed.cardBatch?.leader),
+      routed
+        .filter(({ destination }) => destination?.type !== "principal" && destination?.type !== RAVEN)
+        .map(({ homed }) => homed.cardBatch?.leader),
     );
     const cards = routed.map(({ id, homed, destination }) => {
       const { cardBatch, ...own } = homed;

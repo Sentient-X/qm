@@ -1,3 +1,4 @@
+import { RAVEN } from "../../surfaces/generic-chat/protocol.ts";
 import type { SurfaceContextQuery, SurfaceContextResult } from "../../reach/reach.ts";
 import {
   checkChannelsForRoom,
@@ -88,6 +89,13 @@ async function resolveSurfaceTarget(
         res,
         "reading another channel requires an all-internal conversation — omit channel to read this conversation",
       );
+    if (cap.destination?.type === RAVEN && cap.destination.target) {
+      return {
+        source: RAVEN,
+        target: { conversationTarget: cap.destination.target, channelName: b.channel.trim().replace(/^#/, "") },
+        requiresInternalRoom: true,
+      };
+    }
     const searchRoom = audience.searchRoom;
     const ref = b.channel.trim().replace(/^#/, "");
     if (/^[CG][A-Z0-9]{6,}$/.test(ref)) {
@@ -218,6 +226,7 @@ async function createSurfaceFileRequest(ctx: ApiCtx): Promise<void> {
     ...resolved.target,
     count: 1,
     ...(await rateLimitRecipient(ctx)),
+    ...(resolved.source === RAVEN ? { viewer: capability.actorId } : {}),
     file: { ts, ...(threadTs ? { threadTs } : {}), ...(name ? { name } : {}) },
   };
   const request = await app.createContextRequest(resolved.source, query);

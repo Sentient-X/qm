@@ -1,0 +1,49 @@
+import { useState } from "react";
+import { Modal, SafeAreaView, ScrollView, View } from "react-native";
+import { Button } from "@components/nativewindui/Button";
+import { Text } from "@components/nativewindui/Text";
+import { useQMReview } from "./useQMReview";
+
+export function QMReview({ id }: { id: string }) {
+  const { card, decide, busy, failed } = useQMReview(id);
+  const [open, setOpen] = useState(false);
+  if (!card?.active) return null;
+  return (
+    <View className="gap-2 pt-2">
+      <Text numberOfLines={5} className="text-sm font-mono">
+        {card.details}
+      </Text>
+      <View className="flex-row flex-wrap gap-2">
+        {card.actions.map((a) => (
+          <Button
+            key={a.key}
+            disabled={busy}
+            size="md"
+            variant={a.style === "primary" ? "primary" : "tonal"}
+            onPress={() => void decide(a.key)}
+          >
+            <Text className={a.style === "danger" ? "text-red-600" : ""}>{a.label}</Text>
+          </Button>
+        ))}
+        <Button variant="plain" onPress={() => setOpen(true)}>
+          <Text>Review details</Text>
+        </Button>
+      </View>
+      {busy && <Text>Sending decision…</Text>}
+      {failed && <Text>Couldn’t confirm the decision. Refresh before retrying.</Text>}
+      <Modal visible={open} presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
+        <SafeAreaView className="flex-1 bg-background">
+          <ScrollView className="p-5">
+            <Text className="text-lg font-semibold">{card.summary}</Text>
+            <Text selectable className="my-4 font-mono text-sm">
+              {card.details}
+            </Text>
+          </ScrollView>
+          <Button className="m-4" onPress={() => setOpen(false)}>
+            <Text>Close</Text>
+          </Button>
+        </SafeAreaView>
+      </Modal>
+    </View>
+  );
+}

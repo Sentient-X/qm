@@ -1,0 +1,58 @@
+{% extends "templates/web.html" %} {% block page_content %}
+<div class="container py-5" style="max-width: 680px">
+  {% if card.active %}
+  <h3 style="white-space: pre-line">{{ card.summary | e }}</h3>
+  <pre class="my-4 p-3" style="white-space: pre-wrap; overflow-wrap: anywhere">{{ card.details | e }}</pre>
+  <div
+    class="d-flex flex-wrap"
+    id="qm-review"
+    data-message-id="{{ message_id | e }}"
+    data-token="{{ token | e }}"
+    data-pending="{{ 1 if card.pending else 0 }}"
+  >
+    {% for action in card.actions %}
+    <button
+      type="button"
+      class="btn mr-2 mb-2 btn-{{ 'primary' if action.style=='primary' else 'danger' if action.style=='danger' else 'default' }}"
+      data-key="{{ action.key | e }}"
+    >
+      {{ action.label | e }}
+    </button>
+    {% endfor %}
+  </div>
+  <p role="status" id="qm-status">{% if card.pending %}Sending decision…{% endif %}</p>
+  <script>
+    {
+      const panel = document.getElementById("qm-review");
+      const status = document.getElementById("qm-status");
+      const buttons = panel.querySelectorAll("button");
+      if (panel.dataset.pending === "1") {
+        buttons.forEach((b) => (b.disabled = true));
+        setTimeout(() => location.reload(), 2500);
+      }
+      buttons.forEach(
+        (button) =>
+          (button.onclick = async () => {
+            buttons.forEach((b) => (b.disabled = true));
+            status.textContent = "Sending decision…";
+            try {
+              const response = await fetch("/api/method/qm_raven.approvals.decide", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": panel.dataset.token },
+                body: JSON.stringify({ message_id: panel.dataset.messageId, key: button.dataset.key }),
+              });
+              if (!response.ok || !(await response.json()).message?.queued) throw new Error();
+              setTimeout(() => location.reload(), 2000);
+            } catch {
+              status.textContent = "Couldn’t confirm the decision. Refresh before retrying.";
+            }
+          }),
+      );
+    }
+  </script>
+  {% else %}
+  <h3>No pending decision for this account</h3>
+  <p>Return to Raven for the latest status.</p>
+  {% endif %}
+</div>
+{% endblock %}

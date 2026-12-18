@@ -1,8 +1,10 @@
+import type { ContextSourceMessage } from "../context-window.ts";
 import type { SurfaceFile } from "../attachments.ts";
 import { trimTrailingSlashes } from "../../util/text.ts";
 import {
   ACCOUNT_HEADER,
   GENERIC_CHAT,
+  type GenericChatRef,
   type GenericChatFile,
   SIGNATURE_HEADER,
   TIMESTAMP_HEADER,
@@ -32,6 +34,7 @@ interface GenericChatPost {
   file_ids?: readonly string[];
   files?: readonly GenericChatNativeFile[];
   actions?: readonly GenericChatAction[];
+  review?: { details: string; expiresAt: number };
   recipient_user_id?: string;
 }
 
@@ -40,6 +43,7 @@ interface GenericChatUpdate {
   message_id: string;
   body: string;
   actions?: readonly GenericChatAction[];
+  review?: { details: string; expiresAt: number };
   thread_id?: string;
 }
 
@@ -66,11 +70,37 @@ export interface GenericChatClient {
   readonly cardsInDmsOnly?: true;
   readonly nativeFiles?: true;
   readonly reactions?: readonly string[];
+  resolveChat?(
+    where: GenericChatRef,
+    target: {
+      viewer: string;
+      channel?: string;
+      recipient?: string;
+      confirmed?: string[];
+      participants?: string[];
+      create?: boolean;
+    },
+  ): Promise<{ chat?: string | undefined; members: string[] }>;
+  attachment?(
+    where: GenericChatRef,
+    options: { viewer: string; ts: string; channelName?: string },
+  ): Promise<GenericChatFile>;
+  history?(
+    where: GenericChatRef,
+    options: {
+      count: number;
+      viewer: string;
+      before?: string;
+      channelName?: string;
+      match?: string;
+      searchAll?: boolean;
+    },
+  ): Promise<{ messages: ContextSourceMessage[]; hasMore: boolean }>;
   post(account: string, message: GenericChatPost): Reply;
   update(account: string, message: GenericChatUpdate): Reply;
   delete(account: string, message: { chat_id: string; message_id: string; thread_id?: string }): Reply;
   pin?(account: string, message: { chat_id: string; message_id: string; thread_id?: string }): Reply;
-  typing(account: string, state: { chat_id: string; thread_id?: string; typing: boolean }): Reply;
+  typing(account: string, state: { chat_id: string; thread_id?: string; typing: boolean; activity?: string }): Reply;
   react(account: string, reaction: GenericChatReaction, change: { on: boolean; emoji: string }): Reply;
   downloadFile?(account: string, file: GenericChatFile): Promise<Uint8Array>;
   fileUrl?(account: string, file: { file_id: string }): Reply;

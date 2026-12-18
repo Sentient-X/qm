@@ -3,7 +3,14 @@ import { userFacingFailureClause } from "../../core/failure-copy.ts";
 import type { KeychainApprovalView, KeychainApprovals } from "../../credentials/keychain-approval.ts";
 import { samePerson } from "../../directory/person.ts";
 import { automationDestination } from "../../core/turn-origin.ts";
-import { isSystemActor, type ActorAssertion, type Delivery, type Destination, type TurnRequest } from "../../types.ts";
+import {
+  APPROVAL_LIFETIME_MS,
+  isSystemActor,
+  type ActorAssertion,
+  type Delivery,
+  type Destination,
+  type TurnRequest,
+} from "../../types.ts";
 import { errMessage } from "../../util/errors.ts";
 import {
   APPROVAL_ACTION_IDS,
@@ -12,6 +19,8 @@ import {
   AWAITING_APPROVAL,
   KEYCHAIN_ACTION_IDS,
   approvalButtons,
+  approvalCardValue,
+  parseApprovalCardValue,
   grantCoverageNote,
   approvalDecision,
   approvalDeliveryKey,
@@ -28,7 +37,7 @@ import {
 import type { SurfaceAction } from "../contract.ts";
 import type { GenericChatClient } from "./client.ts";
 import { deleteGenericChatMessage, editGenericChatMessage, postGenericChatMessage } from "./messages.ts";
-import { genericChatUserIds, parseGenericChatAccount, parseGenericChatRef } from "./protocol.ts";
+import { RAVEN, genericChatUserIds, parseGenericChatAccount, parseGenericChatRef } from "./protocol.ts";
 
 type ApprovalSubject = Pick<PendingApproval, "command" | "summary" | "kind" | "call">;
 
@@ -40,6 +49,7 @@ interface Card {
 export interface GenericChatCard extends Card {
   key: string;
   resolved?: true;
+  review?: { details: string; expiresAt: number };
 }
 
 export interface GenericChatActionClick {
@@ -165,6 +175,54 @@ export function genericChatApprovalCardRoute(
   };
 }
 
+function ravenOwner(ids: string[] | undefined, principal?: string) {
+  return ids ?? (principal?.includes("@") ? [Buffer.from(principal).toString("base64url")] : undefined);
+}
+
+type RecordView = NonNullable<Awaited<ReturnType<App["getApproval"]>>>;
+
+function ravenApproval(record: RecordView, ids: string[] | undefined, key: string): GenericChatCard {
+  const calls: PendingApproval[] = record.batch ?? [{ ...record, reason: record.reason ?? "Approval required" }];
+  const value = approvalCardValue(
+    record.requestId,
+    calls.map((c) => c.requestId),
+  );
+  const owner = ravenOwner(ids, record.request?.actor.externalId);
+  const count = calls.length;
+  const purpose =
+    record.kind === "input" ? "Review a flagged message" : record.call?.tool || "Review the requested command";
+  const details = calls
+    .map((c) =>
+      [
+        c.purpose,
+        c.summary,
+        c.call ? JSON.stringify(c.call, null, 2) : c.command,
+        c.reason,
+        grantCoverageNote(c, (text) => text),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    )
+    .join("\n\n");
+  const actions = approvalButtons({
+    requestId: value,
+    grantModes: {
+      session: count === 1 && record.grantModes?.session === true,
+      always: calls.every(
+        (c) =>
+          c.grantModes?.always !== false &&
+          Boolean(c.grantCovers && c.grantCovers === record.grantCovers && c.grantCaution === record.grantCaution),
+      ),
+    },
+  }).map((b) => surfaceAction(b, owner));
+  return {
+    key,
+    body: count > 1 ? `Approval requested for ${count} calls\n${purpose}` : `Approval requested\n${purpose}`,
+    actions,
+    review: { details, expiresAt: (record.createdAt ?? Date.now()) + APPROVAL_LIFETIME_MS },
+  };
+}
+
 export async function genericChatCard(
   surface: string,
   deps: { app: Pick<App, "getApproval">; keychainApprovals?: Pick<KeychainApprovals, "card"> },
@@ -176,6 +234,7 @@ export async function genericChatCard(
     const record = await deps.app.getApproval(commandApprovalId);
     if (!record || d.idempotencyKey !== approvalDeliveryKey(commandApprovalId, record)) return null;
     const userIds = account ? genericChatUserIds(surface, record.request?.surfaceOrigin?.author, account) : undefined;
+    if (surface === RAVEN) return ravenApproval(record, userIds, d.idempotencyKey);
     return {
       ...commandApprovalCard(
         { ...record, requestId: commandApprovalId, reason: record.reason ?? "Approval required" },
@@ -188,8 +247,21 @@ export async function genericChatCard(
     const view = await deps.keychainApprovals?.card(keychainAskId);
     if (!view) return null;
     const key = `ask:${keychainAskId}:notice`;
+    const card = keychainCard(surface, view, account);
+    if (surface === RAVEN && card.actions.length) {
+      return {
+        key,
+        body: "Credential access requested",
+        review: { details: card.body, expiresAt: view.ask.expiresAt },
+        actions: card.actions.map((action) => ({
+          ...action,
+          ...(action.id.startsWith("keychain_allow_always:") ? { label: "Allow always" } : {}),
+          userIds: ravenOwner(action.userIds ? [...action.userIds] : undefined, view.ask.ownerId),
+        })),
+      };
+    }
     return {
-      ...keychainCard(surface, view, account),
+      ...card,
       key,
       ...(d.idempotencyKey === key ? {} : { resolved: true as const }),
     };
@@ -228,7 +300,9 @@ export function createGenericChatApprovals(deps: {
 
     const command = APPROVAL_ACTION_IDS.find((id) => id === parsed.actionId);
     if (command) {
-      const record = await deps.app.getApproval(parsed.value);
+      const { cardId, shown } =
+        surface === RAVEN ? parseApprovalCardValue(parsed.value) : { cardId: parsed.value, shown: undefined };
+      const record = await deps.app.getApproval(cardId);
       const request = record?.request;
       const dest = request ? automationDestination(request) : undefined;
       const target = request?.deliveryTarget ?? (dest?.type === surface ? dest.target : undefined);
@@ -236,6 +310,21 @@ export function createGenericChatApprovals(deps: {
       if (!record || !request || ref?.account !== click.account || ref.chat !== click.chat)
         return deleteGenericChatMessage(deps, where, click.messageId);
       if (!samePerson(request.actor.externalId, click.actor.externalId)) return tell(APPROVAL_REQUESTER_ONLY);
+      if (surface === RAVEN) {
+        if (ref.thread !== click.thread || ref.kind !== click.kind) return;
+        const card = ravenApproval(record, [click.userId], approvalDeliveryKey(cardId, record));
+        if (!shown || !card.actions.some((a) => a.id === click.actionId)) {
+          await editGenericChatMessage(
+            deps,
+            where,
+            click.messageId,
+            "This request changed. Review the updated request.",
+            card.actions,
+            card.review,
+          );
+          return;
+        }
+      }
       const decision = approvalDecision(command);
       const { clientSurface: _client, ...replayed } = replayableTurn(request);
       const queued = await deps.app.turn({
@@ -243,7 +332,9 @@ export function createGenericChatApprovals(deps: {
         surface: request.surface,
         actor: click.actor,
         approval: {
-          requestId: parsed.value,
+          ...(surface === RAVEN && record.batch?.length
+            ? { requestId: record.batch[0]!.requestId, also: record.batch.slice(1).map((c) => c.requestId) }
+            : { requestId: cardId }),
           approved: decision !== "deny",
           ...(decision !== "deny" ? { scope: decision } : {}),
         },
@@ -254,7 +345,10 @@ export function createGenericChatApprovals(deps: {
         return tell(
           `${queued.reason ?? AWAITING_APPROVAL} This approval stays pending; try again once the conversation is unblocked.`,
         );
-      const line = commandDecisionBody(record, decision, click.actor.displayName);
+      const line =
+        surface === RAVEN
+          ? `${APPROVAL_DECISION_LABEL[decision]}${click.actor.displayName ? " by " + click.actor.displayName : ""}${record.batch ? " · " + record.batch.length + " calls" : ""}`
+          : commandDecisionBody(record, decision, click.actor.displayName);
       return settle({
         body:
           queued.runId || queued.status === "queued"

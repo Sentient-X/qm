@@ -66,24 +66,6 @@ def message(doc, method):
         kind = "message.updated"
     else:
         return
-    action = None
-    if (
-        kind == "message.created"
-        and doc.is_reply
-        and doc.linked_message
-        and (doc.content or "").startswith("qm ")
-    ):
-        card = frappe.get_doc("Raven Message", doc.linked_message)
-        if card.channel_id == doc.channel_id and card.owner == config["user"]:
-            actions = (frappe.parse_json(card.json) or {}).get("qm_actions", [])
-            for index, option in enumerate(actions, 1):
-                if doc.content == f"qm {index}" and (
-                    not option.get("user_ids") or encode(doc.owner) in option["user_ids"]
-                ):
-                    action = {"id": option["id"]}
-                    return queue(card, "action.invoked", doc.owner, doc.name, action)
-            if actions:
-                return
     queue(doc, kind, doc.owner, f"{doc.name}:{doc.modified}")
 
 
@@ -113,7 +95,12 @@ def reaction_removed(message_id):
         )
 
 
-def queue(doc, kind, actor, key, detail=None):
+def created_at(doc):
+    created = get_datetime(doc.creation).replace(tzinfo=ZoneInfo(get_system_timezone()))
+    return created.astimezone(timezone.utc).isoformat()
+
+
+def queue(doc, kind, actor, key, detail=None, job_id=None):
     config = frappe.conf.qm_raven
     channel, thread = parent(doc.channel_id)
     service = config["user"]
@@ -123,11 +110,10 @@ def queue(doc, kind, actor, key, detail=None):
         or not frappe.db.exists("Raven Channel Member", {"user_id": service, "channel_id": channel.name})
     ):
         return
-    created = get_datetime(doc.creation).replace(tzinfo=ZoneInfo(get_system_timezone()))
     payload = {
         "id": number(doc.name),
         "body": doc.content or "",
-        "created_at": created.astimezone(timezone.utc).isoformat(),
+        "created_at": created_at(doc),
         "mentions_agent": any(m.user == service for m in doc.mentions),
         "app_post": doc.owner == service,
     }
@@ -158,6 +144,7 @@ def queue(doc, kind, actor, key, detail=None):
     frappe.enqueue(
         "qm_raven.events.deliver",
         enqueue_after_commit=True,
+        **({"job_id": job_id, "deduplicate": True} if job_id else {}),
         channel_id=channel.name,
         actor=actor,
         author=doc.owner,
@@ -182,6 +169,15 @@ def deliver(channel_id, actor, author, envelope, detail):
         "members": list(people.values()),
     }
     event["message"]["user"] = people[author]
+    if event["type"] == "action.invoked":
+        from qm_raven.approvals import load
+        from qm_raven.protocol import name
+
+        if actor != frappe.session.user:
+            return
+        _, active = load(name(event["message"]["id"]))
+        if not active or not any(a["id"] == detail["id"] for a in active["actions"]):
+            return
     if detail:
         event[event["type"].partition(".")[0]] = {**detail, "user": people[actor]}
     body = json.dumps(event, separators=(",", ":"))

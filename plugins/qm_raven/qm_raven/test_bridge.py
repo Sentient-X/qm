@@ -8,7 +8,7 @@ from raven.api.raven_channel import create_direct_message_channel
 from raven.api.raven_message import send_message
 from werkzeug.wrappers import Request
 
-from qm_raven import api, erp, events, protocol
+from qm_raven import api, approvals, erp, events, protocol
 from qm_raven.auth import RAVEN_PATH
 
 
@@ -31,7 +31,7 @@ class TestBridge(TestCase):
             frappe.get_doc(
                 dict(
                     doctype="User",
-                    first_name=email.split("@")[0],
+                    first_name=email.split("-")[0],
                     email=email,
                     send_welcome_email=0,
                     roles=[{"role": "Raven User"}, {"role": "Desk User"}],
@@ -88,3 +88,156 @@ class TestBridge(TestCase):
         self.assertEqual(json.loads(erp.list_documents("ToDo", filters={"name": todo.name})), [])
         with self.assertRaises(frappe.PermissionError):
             erp.get_document("ToDo", todo.name)
+
+    def test_private_buttons(self):
+        dm = create_direct_message_channel(self.bot)
+        frappe.set_user(self.bot)
+        data = {
+            "body": "Approval requested",
+            "client_message_id": "private-card",
+            "review": {"details": "confidential invocation", "expiresAt": time.time() * 1000 + 60000},
+            "actions": [
+                {
+                    "id": "hilo_deny:opaque",
+                    "label": "Deny",
+                    "style": "danger",
+                    "user_ids": [protocol.encode(self.alice)],
+                }
+            ],
+        }
+        result = api.post(api.channel_for(dm), data, self.config)
+        mid = protocol.name(result["message_id"])
+        doc = frappe.get_doc("Raven Message", mid)
+        self.assertIn("/qm-review?message_id=", doc.text)
+        self.assertNotIn("confidential", doc.text + str(doc.json))
+        self.assertNotIn("hilo_deny", str(doc.json))
+        frappe.set_user(self.alice)
+        view = approvals.review(mid)
+        self.assertEqual(view["details"], "confidential invocation")
+        key = view["actions"][0]["key"]
+        with self.assertRaises(frappe.PermissionError):
+            approvals.decide(mid, "hilo_allow_always")
+        with patch.object(frappe, "enqueue") as queued, patch("requests.Session.post") as send:
+            send.return_value.status_code = 200
+            self.assertTrue(approvals.decide(mid, key)["queued"])
+            kwargs = queued.call_args.kwargs
+            for field in ["enqueue_after_commit", "deduplicate", "job_id"]:
+                self.assertTrue(kwargs.pop(field))
+            events.deliver(**kwargs)
+            action = json.loads(send.call_args.kwargs["data"])
+            self.assertEqual(action["action"]["user"]["email"], self.alice)
+            self.assertEqual(action["action"]["id"], "hilo_deny:opaque")
+            self.assertEqual(action["message"]["id"], result["message_id"])
+            send.reset_mock()
+            frappe.set_user(self.bob)
+            with self.assertRaises(frappe.PermissionError):
+                approvals.decide(mid, key)
+            frappe.set_user(self.alice)
+            frappe.db.set_value("Raven Message", mid, "json", None)
+            events.deliver(**kwargs)
+            send.assert_not_called()
+            with self.assertRaises(frappe.PermissionError):
+                approvals.decide(mid, key)
+            queued.reset_mock()
+            send_message(dm, "qm 1", is_reply=True, linked_message=mid)
+            self.assertEqual(queued.call_args.kwargs["envelope"]["type"], "message.created")
+
+    def test_mentions(self):
+        from qm_raven.render import render
+
+        dm = create_direct_message_channel(self.bot)
+        frappe.set_user(self.bot)
+        body = render(f"@alice please check `@alice` @{self.bob}", dm)
+        msg = send_message(dm, body)
+        self.assertEqual([m.user for m in msg.mentions], [self.alice])
+        self.assertEqual(body.count("userMention"), 1)
+
+    def test_history(self):
+        dm = create_direct_message_channel(self.bot)
+        root = send_message(dm, "first")
+        second = send_message(dm, "next")
+        other = send_message(create_direct_message_channel(self.bob), "unrelated")
+        frappe.set_user(self.bot)
+        channel = api.channel_for(dm)
+        query = {"viewer": self.alice, "count": 1}
+        page = api.history(channel, query, self.bot)
+        self.assertTrue(page["hasMore"])
+        self.assertEqual(page["messages"][0]["id"], protocol.number(second.name))
+        prior = api.history(channel, {**query, "before_id": protocol.number(second.name)}, self.bot)
+        self.assertFalse(prior["hasMore"])
+        self.assertEqual(prior["messages"][0]["text"], "first")
+        for invalid in [
+            {"viewer": self.bob},
+            {"before_id": protocol.number(other.name)},
+            {"thread_id": protocol.number(other.name)},
+        ]:
+            with self.assertRaises(frappe.PermissionError):
+                api.history(channel, {**query, **invalid}, self.bot)
+        query.update(thread_id=protocol.number(root.name), count=10)
+        api.post(channel, {**query, "body": "thread reply", "client_message_id": "thread"}, self.config)
+        page = api.history(channel, query, self.bot)
+        self.assertEqual([m["text"] for m in page["messages"]], ["first", "thread reply"])
+        self.assertTrue(page["messages"][1]["isSelf"])
+
+    def test_directory_and_history_access(self):
+        dm = create_direct_message_channel(self.bot)
+        frappe.set_user(self.bot)
+        channel = api.channel_for(dm)
+        recipient = {"viewer": self.alice, "recipient": self.bob}
+        with self.assertRaises(frappe.PermissionError):
+            api.resolve(channel, recipient, self.bot)
+        key = "team-" + frappe.generate_hash(length=8).lower()
+        workspace = frappe.get_doc(
+            {"doctype": "Raven Workspace", "workspace_name": key, "type": "Private"}
+        ).insert(ignore_permissions=True)
+        for user in [self.alice, self.bob]:
+            frappe.get_doc(
+                {"doctype": "Raven Workspace Member", "workspace": workspace.name, "user": user}
+            ).insert(ignore_permissions=True)
+        self.assertEqual(api.resolve(channel, recipient, self.bot), {"members": [self.bob]})
+        with self.assertRaises(frappe.PermissionError):
+            api.resolve(channel, {**recipient, "confirmed": [self.alice]}, self.bot)
+        created = api.resolve(channel, {**recipient, "confirmed": [self.bob]}, self.bot)
+        self.assertEqual(protocol.decode(created["chat"]), create_direct_message_channel(self.bob))
+        group = {"viewer": self.alice, "participants": [self.bob]}
+        roster = api.resolve(channel, group, self.bot)["members"]
+        with self.assertRaises(frappe.PermissionError):
+            api.resolve(channel, {**group, "confirmed": roster}, self.bot)
+        new = api.resolve(channel, {**group, "confirmed": roster, "create": True}, self.bot)
+        self.assertEqual(new, api.resolve(channel, {**group, "confirmed": roster}, self.bot))
+        self.assertEqual(
+            set(events.participants(api.channel_for(protocol.decode(new["chat"])), self.bot)),
+            {self.bot, self.alice, self.bob},
+        )
+        target = frappe.get_doc(
+            {"doctype": "Raven Channel", "channel_name": key, "workspace": workspace.name, "type": "Private"}
+        ).insert(ignore_permissions=True)
+        read = {"channel_name": key, "viewer": self.alice, "count": 10}
+        with self.assertRaises(frappe.PermissionError):
+            api.history(channel, read, self.bot)
+        frappe.get_doc(
+            {"doctype": "Raven Channel Member", "channel_id": target.name, "user_id": self.alice}
+        ).insert(ignore_permissions=True)
+        send_message(target.name, "launch status")
+        hits = api.history(
+            channel, {"viewer": self.alice, "match": "LAUNCH", "search_all": True, "count": 10}, self.bot
+        )
+        self.assertEqual([row["text"] for row in hits["messages"]], [f"#{key} · launch status"])
+        destination = api.resolve(channel, {"viewer": self.alice, "channel": key}, self.bot)
+        self.assertEqual(protocol.decode(destination["chat"]), target.name)
+        item = api.post(
+            target,
+            {
+                "body": "test",
+                "files": [{"name": "sample.txt", "content": "YWJj"}],
+                "client_message_id": "doc",
+            },
+            self.config,
+        )
+        info = api.attachment(channel, {**read, **item}, self.bot)
+        self.assertEqual(info["size_bytes"], 3)
+        self.assertEqual(info["content_type"], "text/plain")
+        self.assertEqual(api.history(channel, read, self.bot)["messages"][-1]["files"], [info["name"]])
+        with self.assertRaises(frappe.PermissionError):
+            api.attachment(channel, {"viewer": self.alice, **item}, self.bot)
+        self.assertEqual(api.history(channel, read, self.bot)["messages"][-1]["id"], item["message_id"])

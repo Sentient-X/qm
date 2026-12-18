@@ -1,0 +1,83 @@
+import { Button, Dialog, Flex, Text } from "@radix-ui/themes";
+import { useQMReview } from "./useQMReview";
+
+export function QMReview({ id }: { id: string }) {
+  const { card, decide, busy, failed } = useQMReview(id);
+  if (!card?.active) return null;
+  return (
+    <Flex direction="column" gap="2" onClick={(e) => e.stopPropagation()}>
+      <pre
+        style={{
+          maxHeight: "9rem",
+          overflow: "auto",
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          background: "var(--gray-3)",
+          borderRadius: 6,
+          padding: 10,
+          margin: 0,
+          fontSize: "var(--font-size-2)",
+        }}
+      >
+        {card.details}
+      </pre>
+      <Flex gap="2" wrap="wrap" align="center">
+        {card.actions.map((a) => (
+          <Button
+            key={a.key}
+            type="button"
+            size="2"
+            disabled={busy}
+            variant={a.style === "primary" ? "solid" : "soft"}
+            color={a.style === "danger" ? "red" : undefined}
+            onClick={() => void decide(a.key)}
+          >
+            {a.label}
+          </Button>
+        ))}
+        <Dialog.Root>
+          <Dialog.Trigger>
+            <Button variant="ghost" size="2">
+              Review details
+            </Button>
+          </Dialog.Trigger>
+          <Dialog.Content maxWidth="640px">
+            <Dialog.Title>Review request</Dialog.Title>
+            <Dialog.Description size="2" style={{ whiteSpace: "pre-wrap" }}>
+              {card.summary}
+            </Dialog.Description>
+            <pre
+              tabIndex={0}
+              style={{
+                maxHeight: "55vh",
+                overflow: "auto",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+                background: "var(--gray-3)",
+                padding: 16,
+                borderRadius: 8,
+              }}
+            >
+              {card.details}
+            </pre>
+            <Flex justify="end">
+              <Dialog.Close>
+                <Button variant="soft">Close</Button>
+              </Dialog.Close>
+            </Flex>
+          </Dialog.Content>
+        </Dialog.Root>
+      </Flex>
+      {busy && (
+        <Text role="status" size="2">
+          Sending decision…
+        </Text>
+      )}
+      {failed && (
+        <Text role="alert" color="red" size="2">
+          Couldn’t confirm the decision. Refresh before retrying.
+        </Text>
+      )}
+    </Flex>
+  );
+}

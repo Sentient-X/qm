@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import html
 import json
 import os
 
@@ -11,8 +10,12 @@ from raven.api.reactions import react
 from raven.api.threads import create_thread
 from raven.utils import is_channel_member
 
+from qm_raven.approvals import card
+from qm_raven.render import render
 from qm_raven.auth import RAVEN_PATH
 from qm_raven.events import parent
+from qm_raven.history import attachment, history
+from qm_raven.directory import resolve, verify_group
 from qm_raven.protocol import decode, name, number, verify
 
 
@@ -26,16 +29,6 @@ def channel_for(channel_id):
     channel.check_permission("read")
     require(not channel.is_archived and is_channel_member(channel_id))
     return channel
-
-
-def text(data):
-    body = data.get("body", "")
-    actions = data.get("actions", [])
-    if actions:
-        body += "\n\nUse Reply on this message and send one command.\n" + "\n".join(
-            f"`qm {i}` — {action['label']}" for i, action in enumerate(actions, 1)
-        )
-    return frappe.utils.md_to_html(html.escape(body, quote=False))
 
 
 def post(channel, data, config):
@@ -62,13 +55,19 @@ def post(channel, data, config):
             doc = frappe.get_doc("Raven Message", doc_id)
             require(doc.owner == config["user"] and doc.channel_id == channel.name)
         else:
+            body, metadata = (
+                card(doc_id, channel.name, data)
+                if data.get("actions") and not index
+                else (render(data.get("body", ""), channel.name) if not index else "", None)
+            )
             doc = frappe.get_doc(
                 {
                     "doctype": "Raven Message",
                     "channel_id": channel.name,
                     "message_type": "File" if file else "Text",
-                    "text": text(data) if index == 0 else "",
-                    "json": {"qm_actions": data["actions"]} if index == 0 and data.get("actions") else None,
+                    "text": body,
+                    "hide_link_preview": int(bool(metadata)),
+                    "json": metadata,
                 }
             )
             doc.insert(set_name=doc_id)
@@ -117,6 +116,13 @@ def dispatch():
         }
     channel = channel_for(decode(data["chat_id"]))
     require(not channel.is_thread)
+    if op == "resolve":
+        return resolve(channel, data, config["user"])
+    if op == "attachment":
+        return attachment(channel, data, config["user"])
+    if op == "history":
+        return history(channel, data, config["user"])
+    verify_group(channel, config["user"])
     if op == "post":
         return post(channel, data, config)
     if op == "typing":
@@ -127,8 +133,8 @@ def dispatch():
                 require(parent(thread)[0].name == channel.name)
                 target = thread
         frappe.publish_realtime(
-            "raven_channel_typers",
-            {"channel": target, "users": [config["user"]] if data["typing"] else []},
+            "qm_raven_activity",
+            {"channel": target, "id": data["activity"], "active": bool(data["typing"])},
             doctype="Raven Channel",
             docname=target,
         )
@@ -149,8 +155,12 @@ def dispatch():
             toggle_pin_message(target.name, doc.name)
     elif op == "update":
         require(doc.owner == config["user"])
-        doc.text = text(data)
-        doc.json = {"qm_actions": data["actions"]} if data.get("actions") else None
+        doc.text, doc.json = (
+            card(doc.name, doc.channel_id, data)
+            if data.get("actions")
+            else (render(data["body"], doc.channel_id), None)
+        )
+        doc.flags.editing_metadata = True
         doc.save()
     elif op == "delete":
         require(doc.owner == config["user"])

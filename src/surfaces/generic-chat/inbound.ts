@@ -522,9 +522,63 @@ export function createGenericChatInbound(deps: {
   }
 
   async function answerContext(query: SurfaceContextQuery): Promise<SurfaceContextResult> {
-    if (typeof query.searchAll === "string" && query.searchAll) return { messages: [], liveSearch: "unconfigured" };
+    if (!deps.client.history && typeof query.searchAll === "string" && query.searchAll)
+      return { messages: [], liveSearch: "unconfigured" };
     const ref = query.conversationTarget ? parseGenericChatRef(surface, query.conversationTarget) : null;
     if (!ref) return { messages: [], note: "this conversation can't be read" };
+    if (deps.client.history) {
+      if (!query.viewer) return { messages: [], note: "A verified Raven member is required." };
+      if (query.chatTarget && deps.client.resolveChat) {
+        const target = { viewer: query.viewer, ...query.chatTarget };
+        const found = await deps.client.resolveChat(ref, target);
+        const checks = await Promise.all(
+          found.members.map((email) => email && deps.isInternalEmail(email.toLowerCase(), false)),
+        );
+        if (!checks.every(Boolean)) return { messages: [], note: "Raven destination includes unverified members." };
+        const recipient = target.recipient ? found.members[0] : undefined;
+        const chat =
+          recipient || target.participants
+            ? (await deps.client.resolveChat(ref, { ...target, confirmed: found.members })).chat
+            : found.chat;
+        if (!chat) return { messages: [], note: "Raven could not find that destination." };
+        return {
+          messages: [],
+          chatAddress: {
+            target: genericChatRef({ surface, account: ref.account, kind: recipient ? "dm" : "group", chat }),
+            ...(recipient ? { recipient } : {}),
+          },
+        };
+      }
+      const access = { viewer: query.viewer, ...(query.channelName ? { channelName: query.channelName } : {}) };
+      if (query.file && deps.client.attachment) {
+        const file = await deps.client.attachment(ref, { ...access, ts: query.file.ts });
+        if (query.file.name && query.file.name !== file.name)
+          return { messages: [], note: "No matching attachment on this message." };
+        const staged = await stageGenericChatFiles(
+          deps.client,
+          ref,
+          [file],
+          deps.stageBlob,
+          undefined,
+          deps.storageFetch,
+        );
+        return { messages: [], ...staged };
+      }
+      const count = query.count ?? CONTEXT_DEFAULT_COUNT;
+      const match = query.searchAll || query.match;
+      const scan = await deps.client.history(ref, {
+        ...access,
+        count,
+        ...(match ? { match } : {}),
+        ...(query.searchAll ? { searchAll: true } : {}),
+        ...(query.before ? { before: query.before } : {}),
+      });
+      return buildContextWindow(scan.messages, {
+        count,
+        ...(query.match ? { match: query.match } : {}),
+        scanHasMore: scan.hasMore,
+      });
+    }
     const container = chatContainer(ref);
     const replies = await cache.readMessages(container, {
       surface,
@@ -557,6 +611,10 @@ export function createGenericChatInbound(deps: {
   deps.app.onContextRequestCreated((request) => {
     if (request.source !== surface) return;
     void answerContext(request.query)
+      .catch((error: unknown) => {
+        if (!deps.client.history) throw error;
+        return { messages: [], note: "Raven could not read that conversation or file with your current access." };
+      })
       .then((result) => deps.app.fulfillContextRequest(request.id, { result }))
       .catch(reportFailureAs(`${surface}: answer context request`, undefined));
   });

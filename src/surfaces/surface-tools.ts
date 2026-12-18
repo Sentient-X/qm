@@ -1,3 +1,4 @@
+import { RAVEN } from "./generic-chat/protocol.ts";
 import { NO_FILES } from "../core/orchestrator/attach-tool.ts";
 import type { Tenant } from "../tenants/context.ts";
 import { isSessionTurn } from "../core/turn-origin.ts";
@@ -11,7 +12,7 @@ import type {
   ScopeId,
   Session,
 } from "../types.ts";
-import { slackAppOf, wornOn } from "../types.ts";
+import { scopeId as makeScopeId, slackAppOf, wornOn } from "../types.ts";
 import {
   openGroupViaSurface,
   reachEnqueue,
@@ -75,7 +76,7 @@ const DELIVERY_SETTLE_POLL_MS = 40;
 
 function deliversOwnMessageTs(destination: Destination): boolean {
   return (
-    (destination.type === SLACK || destination.type === "group") &&
+    (destination.type === SLACK || destination.type === "group" || destination.type === RAVEN) &&
     !destination.react &&
     !destination.delete &&
     !destination.keychainAskId &&
@@ -446,6 +447,34 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
     ) {
       return { ok: true, destination: { ...currentDestination, target: conversation.channelRef } };
     }
+    if (currentDestination.type === RAVEN) {
+      if (!internalAudience || !surfaceContext || input.botActor)
+        return { ok: false, message: "Reaching another Raven conversation requires an internal member." };
+      const result = await surfaceContext.pull(RAVEN, {
+        conversationTarget: currentDestination.target,
+        viewer: actor.id,
+        chatTarget: {
+          ...(target.participants
+            ? { participants: [...target.participants], create: opts?.mayOpenGroup === true }
+            : {}),
+          ...(target.channel ? { channel: target.channel.replace(/^#/, "") } : {}),
+          ...(target.recipient ? { recipient: target.recipient } : {}),
+        },
+      });
+      if (!result?.chatAddress)
+        return { ok: false, message: result?.note ?? "Raven could not confirm this destination." };
+      const { target: address, recipient } = result.chatAddress;
+      return {
+        ok: true,
+        destination: {
+          type: RAVEN,
+          target: address,
+          ...(currentDestination.account ? { account: currentDestination.account } : {}),
+          onBehalfOf: actor.id,
+          audienceScopeId: recipient ? makeScopeId("personal", recipient) : makeScopeId("group", address),
+        },
+      };
+    }
     const r: ReachResolution = await resolveReachTarget(
       {
         resolveRecipient: (q) => deps.directory.resolve(q),
@@ -726,7 +755,7 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
         ...(coverage ? { coverageSince: coverage } : {}),
       };
     },
-    search: async (query: string, opts?: { limit?: number; source?: "mirror" | "slack" }) => {
+    search: async (query: string, opts?: { limit?: number; source?: "mirror" | "slack" | "raven" }) => {
       const q = query.trim();
       const coverage = await coverageForTurn();
       const withCoverage = (r: SurfaceSearchResult): SurfaceSearchResult =>
@@ -744,6 +773,19 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
             ...(m.time ? { when: m.time } : {}),
             snippet: String(m.text).slice(0, 200),
           }));
+      if (opts?.source === RAVEN) {
+        if (dest.type !== RAVEN || !surfaceContext || !internalAudience || input.botActor)
+          return { ok: false, message: "Raven workspace search requires an internal Raven conversation." };
+        const result = await surfaceContext.pull(RAVEN, {
+          viewer: actor.id,
+          conversationTarget: dest.target,
+          count: limit,
+          searchAll: q,
+          ...rateLimitRecipient,
+        });
+        if (!result || result.note) return { ok: false, message: result?.note ?? "Raven search timed out." };
+        return { ok: true, hits: shapeHits(result.messages, true), source: "live" };
+      }
       if (opts?.source === "slack") {
         if (input.botActor)
           return {
@@ -801,7 +843,7 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
       }
       const container = dest.target ?? conversation.channelRef ?? conversation.threadRef;
       const containerId = mirroredHome && container ? mirroredHome.containerOf(container) : "";
-      if (surfaceCache && mirroredHome && containerId) {
+      if (surfaceCache && mirroredHome && containerId && (mirroredHome.kind !== RAVEN || opts?.source === "mirror")) {
         const hits = await surfaceCache.search(q, {
           surface: mirroredHome.kind,
           container: containerId,

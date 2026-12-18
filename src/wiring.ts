@@ -2323,6 +2323,7 @@ export function buildApp(
         kind: RAVEN_HOST.surface,
         label: RAVEN_HOST.label,
         nativeFiles: RAVEN_HOST.nativeFiles,
+        liveReplies: true,
         deliveries,
         surfaceCache: cachedMessages,
       }),

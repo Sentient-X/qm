@@ -7,6 +7,7 @@ import { isValidMcpServerId } from "../../mcp/mcp-server-store.ts";
 
 export const GENERIC_CHAT = "partner-chat";
 export const ANDO = "ando";
+export const RAVEN = "raven";
 
 const MAX_CLOCK_SKEW_S = 300;
 const MESSAGE_ID_WIDTH = 20;
@@ -22,7 +23,7 @@ const user = z.object({
   bot: z.boolean().optional(),
   member: z.boolean().optional(),
 });
-const file = z.object({
+export const genericChatFileSchema = z.object({
   id: genericChatMessageIdSchema,
   name: z.string().min(1),
   content_type: z.string().min(1),
@@ -52,7 +53,7 @@ const eventSchema = z.object({
     backfill: z.boolean().optional(),
     scoped_connector: z.string().refine(isValidMcpServerId).optional(),
     app_post: z.boolean().default(false),
-    files: z.array(file).default([]),
+    files: z.array(genericChatFileSchema).default([]),
     created_at: z.iso.datetime({ offset: true }),
   }),
 });
@@ -71,7 +72,7 @@ const reactionEventSchema = eventSchema.extend({
 
 export type GenericChatUser = z.infer<typeof user>;
 export type GenericChatEvent = z.infer<typeof eventSchema>;
-export type GenericChatFile = z.infer<typeof file>;
+export type GenericChatFile = z.infer<typeof genericChatFileSchema>;
 export type GenericChatReactionEvent = z.infer<typeof reactionEventSchema>;
 export type GenericChatActionEvent = z.infer<typeof actionEventSchema>;
 

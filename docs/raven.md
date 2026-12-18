@@ -44,10 +44,44 @@ GOOGLE_WORKSPACE_DOMAIN=example.org
 
 The token format is `api_key:api_secret`. Never commit this file. The Google client secret uses QM's encrypted connector store. The Raven token and signing secret are sensitive tenant settings in Postgres. Protect database access, replicas and backups accordingly. Use a different token, signing secret and connector key per deployment. Refresh the core and worker processes after provisioning. Do not pass the setup file to the sandbox.
 
+## Native approval buttons
+
+Build the Raven web and mobile clients with the included renderers to put the approval controls in the message. The installer targets Raven 2.8.5 at `d8bf81d62257cf7998bee20c4af48b1e5b2e1971`. Use the complete Raven source tree including its mobile project. From the bench root run the installer before your normal Raven build.
+
+```sh
+python3 apps/qm_raven/client/install.py apps/raven
+(cd apps/raven/frontend && npm run build)
+```
+
+Install the Raven frontend dependencies before the build. Publish the resulting assets using the bench's usual deployment process. Rebuild and distribute the mobile application from the same patched source. Installing the Python app alone leaves the stock clients unchanged. Those clients have a **Review request** link to the same buttons on a signed-in Frappe page. Set the site's `host_name` to its externally accessible HTTPS origin. A GET, link preview, emoji or text reply cannot approve a request.
+
+The install script checks rendering anchors and existing custom files before writing. Repeat it on the same revision to check for drift. Before upgrading, remove the changes using the original installer and templates, then apply the new version and rebuild.
+
+```sh
+python3 apps/qm_raven/client/install.py apps/raven --remove
+```
+
+- The requester sees the operation, details and available decisions. One-time and standing credential grants have distinct labels. For tool calls, session grants need explicit support and standing grants need a known scope. A batch gets one review covering the displayed calls. Inconsistent coverage or cautions suppress the standing grant. Stale choices refresh the card.
+- The message stores the private review encrypted with Frappe's site key. Back up that key securely. The service account, tenant, channel, message, active requester and expiry are checked before delivery. QM checks the requester, conversation and current approval again. Decisions use Frappe's POST API and default queue. A receipt replaces the original controls. Check failed jobs if a decision stays pending.
+- Treat the app as trusted site code. Site administrators with access to the encryption key or the server can read sealed reviews. Keep approval API responses and the review page out of reverse proxy caches.
+
+## Differences from Slack
+
+| QM operation                         | Raven behavior                                                                                                                                                                                                                                                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DMs, channel mentions and follow-ups | Native Raven DMs, channel membership, mention spans and message threads. Use the mention picker when addressing QM. Ambiguous outbound names remain plain text.                                                                                                                                    |
+| Reach a teammate or channel          | Exact email or unique full name, or an unambiguous channel name. New DMs need a shared workspace with the service account unless the recipient is already in the conversation. QM checks internal membership before opening a DM.                                                                  |
+| Reach a group                        | A private Raven channel with the requested roster, requester and service account. The adapter reuses the exact group. Creation requires a clear shared workspace allowing channel creation. Admin-only workspaces should use a named channel.                                                      |
+| Read older messages                  | Native history includes messages from before installation, pagination, thread roots, reactions and attached file names. Named-channel reads require access for the current audience. The file endpoint checks the message and attachment against the requested room.                               |
+| Search                               | The Raven tool searches this conversation by default. Use source `mirror` for cached events or `raven` for the current chat and shared, joined channel timelines. This does not search employees' other private conversations or every thread in the workspace. Open a thread to read its replies. |
+| Reactions and updates                | QM can react to the trigger or recent messages, edit and delete its own messages, attach local files and pin messages. Emoji reactions use Unicode. Remote files and Slack custom emoji are outside this adapter.                                                                                  |
+| Working state                        | Rebuilt clients show active QM work alongside human typing. Updates expire after 12 seconds without a heartbeat. This is transient. It does not maintain Slack's persistent task panel across a restart.                                                                                           |
+| Other products                       | The chat adapter covers QM's conversational tools. Slack OAuth, independent Slack inbox and loop ingestion, Slack links and Slack-specific APIs remain separate.                                                                                                                                   |
+
 ## Behavior and verification
 
-- DM the service user. In a channel, use Raven's actual mention picker. A channel reply opens or follows the root's Raven thread. Group traffic outside mentions follows QM's usual ambient behavior. Channel membership determines visibility. Open and public channels include the workspace roster. Nonmembers and unverifiable users are handled conservatively. History starts with observed events.
-- To answer a card, use Raven's Reply on the original card and type the exact numbered command, for example `qm 1`. QM validates the acting person and pending request. Test rejection from a second account. Raven has no Slack Block Kit or task-card renderer. Typing is a realtime update and can temporarily replace the displayed typing list. Outbound text uses Markdown converted to HTML. Remote attachments and Slack-specific UI interactions are outside this adapter.
+- Use an isolated bench before production. Exercise a DM, a channel mention and a follow-up in a thread. Confirm a second user cannot see review details or decide someone else's request. Try a stale card, a one-time approval, a denial and a duplicate delivery. Confirm the requester sees one receipt on the original message.
+- Check a private group with a changed roster and a channel invisible to one participant. Confirm a history search cannot cross that boundary. Verify working status alongside another person's typing and after a lost socket.
 - In a personal conversation ask to connect ERP, then list permitted types and read a known record. The endpoint exposes only search_doctypes, describe_doctype, list_documents and get_document. An empty site list exposes no types. Listing uses exact fields and filters. Child tables, password fields and hidden fields are omitted. Repeat with a second user lacking access and confirm both list and direct lookup are denied. Verify the ERP tools disappear in a shared channel. Use a private Drive file for the equivalent Google check.
 - Confirm redelivery creates one reply. Verify edits, deletion, pinning, reactions, a private file and a thread follow-up. Check Frappe failed jobs and QM delivery errors. Test through the real reverse proxy with its body limits. Large base64 attachments can exceed request limits. The optional MCP streaming GET returns 405 on this POST-based adapter.
 - Roll back by first revoking this client's user grants and the Raven API key. Disable the ERP and Google registrations, remove the tenant's raven setting with `node scripts/tenant.ts settings set <tenant> raven null`, then remove the private site settings and reload the affected workers. Keep the restriction hook active until tokens are revoked. Restore prior allowlists and Google settings if applicable. No new database tables, columns or indexes are required.
