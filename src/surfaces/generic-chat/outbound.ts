@@ -8,6 +8,7 @@ import { GenericChatHttpError } from "./client.ts";
 import { uploadGenericChatFiles, type GenericChatUploads } from "./files.ts";
 import { deleteGenericChatMessage, editGenericChatMessage, postGenericChatMessage } from "./messages.ts";
 import {
+  RAVEN,
   genericChatMessageId,
   genericChatMessageIdSchema,
   parseGenericChatAccount,
@@ -94,12 +95,12 @@ export function genericChatSender(
         idempotencyKey: card?.key ?? d.idempotencyKey,
         fileIds,
         files,
-        ...(card ? { actions: card.actions } : {}),
+        ...(card ? { actions: card.actions, ...(card.review ? { review: card.review } : {}) } : {}),
       },
     );
     if (!posted) console.log(`[generic-chat] delivery ${d.id} posted without a message id`);
     else if (card?.resolved) await editGenericChatMessage(deps, ref, posted, card.body, card.actions);
-    else if (card) return { messageTs: posted };
+    else if (card || surface === RAVEN) return { messageTs: posted };
   }
 
   return async (d, tenant) => {

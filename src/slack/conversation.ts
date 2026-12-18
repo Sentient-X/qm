@@ -6,6 +6,7 @@ import { summarizeReactions, type ReactionTally } from "../surfaces/reactions.ts
 import {
   buildContextWindow as buildSurfaceContextWindow,
   clipText,
+  MAX_CONTEXT_MESSAGE_CHARS,
   compareTs as compareSlackTimestamps,
   detectInputs,
   epochTsTime,
@@ -39,7 +40,6 @@ export interface RecentMessage {
   files?: string[];
 }
 
-const MAX_CONTEXT_MESSAGE_CHARS = 600;
 const MAX_TURN_MESSAGE_CHARS = 4000;
 
 export function recentWindow(

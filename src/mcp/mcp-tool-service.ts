@@ -219,6 +219,7 @@ function servesTurn(
     const scoped = server.id === turn.source.connector && server.auth === "organization";
     if (!scoped || !server.attestActor || server.attestAudience !== "guests") return false;
   }
+  if (server.personalOnly) return attestsInAudience("personal", principalId, audienceScopeId, turn);
   if (server.attestActor) return attestsInAudience(server.attestAudience, principalId, audienceScopeId, turn);
   return turn.botActor !== true || server.credentialScope !== "per-user";
 }
@@ -230,7 +231,7 @@ function refuseOutsideAudience(
   turn: AttestingTurn | undefined,
 ): void {
   if (servesTurn(server, principalId, audienceScopeId, turn)) return;
-  if (server.attestActor) throw new OutsideAudience(`MCP server ${server.id}`);
+  if (server.attestActor || server.personalOnly) throw new OutsideAudience(`MCP server ${server.id}`);
   throw new Error(`MCP server ${server.id} acts as the person, so a Slack bot's turn cannot use it`);
 }
 

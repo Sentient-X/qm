@@ -119,6 +119,15 @@ export async function putMcpServer(ctx: ApiCtx): Promise<void> {
     });
   }
   const oauthUser = auth === "oauth-user";
+  if (
+    (body.personalOnly !== undefined && typeof body.personalOnly !== "boolean") ||
+    (!oauthUser && b.personalOnly === true)
+  ) {
+    return sendJson(ctx.res, 400, {
+      error: "bad_request",
+      message: "personalOnly must be boolean and can only be enabled with oauth-user auth",
+    });
+  }
   const catalog = b.catalog === true;
   const attestActor = b.attestActor === true;
   if ((catalog || attestActor) && oauthUser) {
@@ -230,6 +239,7 @@ export async function putMcpServer(ctx: ApiCtx): Promise<void> {
     ...(existing?.instructions ? { instructions: existing.instructions } : {}),
     ...(approval === "annotations" ? {} : { approval }),
     ...(catalog ? { catalog } : {}),
+    ...(b.personalOnly === true ? { personalOnly: true } : {}),
     ...(attestActor ? { attestActor } : {}),
     ...(attestAudience === "any" ? { attestAudience } : {}),
     ...(apps.length ? { apps } : {}),

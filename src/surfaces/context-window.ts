@@ -31,6 +31,7 @@ export function clipText(t: string, max: number): string {
 }
 
 const DETECT_MESSAGE_CHARS = 300;
+export const MAX_CONTEXT_MESSAGE_CHARS = 600;
 export const MAX_RECENT_MESSAGES = 20;
 
 export interface DetectSourceMessage {
