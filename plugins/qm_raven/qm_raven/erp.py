@@ -76,29 +76,21 @@ def list_documents(
         raise frappe.ValidationError("Use visible fields and exact values only")
     if start < 0 or limit < 1:
         raise frappe.ValidationError("Use a nonnegative start and positive limit")
-    rows = []
-    remaining = QM_RESULT_CHARS - 2
-    while len(rows) < limit:
-        size = min(FRAPPE_PAGE_SIZE, limit - len(rows))
-        page = client.get_list(
-            doctype,
-            fields=fields,
-            filters=filters,
-            order_by="modified desc, name desc",
-            limit_start=start + len(rows),
-            limit_page_length=size,
-        )
-        for row in page:
-            encoded = frappe.as_json(row, indent=None)
-            remaining -= len(encoded) + int(bool(rows))
-            if remaining < 0:
-                raise frappe.ValidationError(
-                    "Result exceeds the chat tool budget. Request fewer records or fields."
-                )
-            rows.append(encoded)
-        if len(page) < size:
-            break
-    return "[" + ",".join(rows) + "]"
+    minimum_row = len(frappe.as_json({key: 0 for key in fields}, indent=None)) + 1
+    if 1 + limit * minimum_row > QM_RESULT_CHARS:
+        raise frappe.ValidationError("Request fewer records or fields per page and advance start")
+    page = client.get_list(
+        doctype,
+        fields=fields,
+        filters=filters,
+        order_by="modified desc, name desc",
+        limit_start=start,
+        limit_page_length=limit,
+    )
+    result = frappe.as_json(page, indent=None)
+    if len(result) > QM_RESULT_CHARS:
+        raise frappe.ValidationError("Result exceeds the chat tool budget. Request fewer records or fields.")
+    return result
 
 
 @server.tool(description="Read the visible fields of an ERP document by its exact name.", annotations=read)

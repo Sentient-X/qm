@@ -96,9 +96,13 @@ class TestBridge(TestCase):
         with self.assertRaises(frappe.ValidationError):
             erp.list_documents("ToDo", ["*"])
         with patch.object(
-            erp.client, "get_list", side_effect=[[{"name": str(n)} for n in range(20)], [{"name": "last"}]]
+            erp.client, "get_list", return_value=[{"name": str(n)} for n in range(2000)]
         ) as read:
-            self.assertEqual(len(json.loads(erp.list_documents("ToDo", limit=21))), 21)
+            self.assertEqual(
+                len(json.loads(erp.list_documents("ToDo", fields=["name"], start=20, limit=2000))), 2000
+            )
+            read.assert_called_once()
+            self.assertEqual(read.call_args.kwargs["limit_page_length"], 2000)
             self.assertEqual(read.call_args.kwargs["limit_start"], 20)
         with patch.object(
             erp.client, "get_list", return_value=[{"name": "x" * erp.QM_RESULT_CHARS}]
