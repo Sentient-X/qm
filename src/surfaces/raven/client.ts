@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { inTenant } from "../../tenants/claim.ts";
-import { boundTenant, isTenantId } from "../../tenants/context.ts";
+import { isTenantId } from "../../tenants/context.ts";
 import { tenantSettings } from "../../tenants/settings.ts";
 import { publicFetch, type AddressFetch } from "../../util/network.ts";
 import { GenericChatHttpError, type GenericChatClient, GENERIC_CHAT_CLAIM_MS } from "../generic-chat/client.ts";
@@ -52,8 +52,6 @@ export function ravenInbound(
 
 export function createRavenClient(send: AddressFetch = publicFetch): GenericChatClient {
   async function call(account: string, operation: string, data: object) {
-    if (boundTenant() && boundTenant() !== account)
-      throw new GenericChatHttpError(403, "Raven is not bound to this workspace");
     const { raven, serving } = tenantSettings(account);
     if (!raven || serving === false) throw new GenericChatHttpError(403, "Raven is not bound to this workspace");
     const body = JSON.stringify({ operation, data });
