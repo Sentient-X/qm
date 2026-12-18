@@ -1,0 +1,14 @@
+[project]
+name = "qm_raven"
+description = "Raven chat and permission-scoped ERP discovery for QM"
+authors = [{name = "QM Raven maintainers"}]
+dynamic = ["version"]
+requires-python = ">=3.14,<3.15"
+dependencies = ["frappe-mcp @ git+https://github.com/mprinceb/mcp.git@7f17a96c4a3d6545b55c253ab109f34526f00ecb"]
+
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.ruff]
+line-length = 110

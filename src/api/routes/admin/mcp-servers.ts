@@ -230,6 +230,7 @@ export async function putMcpServer(ctx: ApiCtx): Promise<void> {
     ...(existing?.instructions ? { instructions: existing.instructions } : {}),
     ...(approval === "annotations" ? {} : { approval }),
     ...(catalog ? { catalog } : {}),
+    ...(b.personalOnly === true ? { personalOnly: true } : {}),
     ...(attestActor ? { attestActor } : {}),
     ...(attestAudience === "any" ? { attestAudience } : {}),
     ...(apps.length ? { apps } : {}),

@@ -431,6 +431,32 @@ test("generic-chat events reach the core with only their body and signature head
   assert.equal((await fetch(`${base}/v1/surfaces/generic-chat/events`)).status, 404);
 });
 
+test("Raven forwards the signed tenant envelope without browser credentials", async () => {
+  const r = await fetch(`${base}/v1/surfaces/raven/events?x=1`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-agent-app-account": "tenant",
+      "x-agent-app-request-timestamp": "123",
+      "x-agent-app-signature": "v0=hash",
+      authorization: "Bearer unused",
+      cookie: sessionCookie("U1"),
+    },
+    body: "{}",
+  });
+  const body = (await r.json()) as { url: string; cookie: string | null; headers: Record<string, string> };
+  assert.deepEqual(
+    [
+      body.url,
+      body.cookie,
+      body.headers.authorization,
+      body.headers["x-agent-app-account"],
+      body.headers["x-agent-app-signature"],
+      body.headers["x-agent-app-request-timestamp"],
+    ],
+    ["/v1/surfaces/raven/events", null, undefined, "tenant", "v0=hash", "123"],
+  );
+});
 test("Ando events reach the core with their sender key but never a session", async () => {
   const r = await fetch(`${base}/v1/surfaces/ando/events?x=1`, {
     method: "POST",

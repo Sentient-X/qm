@@ -1,4 +1,4 @@
-import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../../surfaces/generic-chat/protocol.ts";
+import { ACCOUNT_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../../surfaces/generic-chat/protocol.ts";
 import { headerValue, PayloadTooLargeError, readRawBody, sendJson } from "../http.ts";
 import type { BaseCtx, Route } from "./route.ts";
 
@@ -29,6 +29,20 @@ const genericChatEvents = hostEvents(({ req, deps }) => {
   return handle && ((raw) => handle(headerValue(req, TIMESTAMP_HEADER), headerValue(req, SIGNATURE_HEADER), raw));
 });
 
+const ravenEvents = hostEvents(({ req, deps }) => {
+  const handle = deps.ravenEvents;
+  return (
+    handle &&
+    ((raw) =>
+      handle(
+        headerValue(req, ACCOUNT_HEADER),
+        headerValue(req, TIMESTAMP_HEADER),
+        headerValue(req, SIGNATURE_HEADER),
+        raw,
+      ))
+  );
+});
+
 const andoEvents = hostEvents(({ req, deps }) => {
   const handle = deps.andoEvents;
   return handle && ((raw) => handle(headerValue(req, "authorization"), raw));
@@ -46,6 +60,13 @@ export const genericChatEventRawRoutes: ReadonlyArray<Route<BaseCtx>> = [
     auth: "public",
     tenant: "none",
     handle: genericChatEvents,
+  },
+  {
+    method: "POST",
+    path: "/v1/surfaces/raven/events",
+    auth: "public",
+    tenant: "none",
+    handle: ravenEvents,
   },
   {
     method: "POST",
