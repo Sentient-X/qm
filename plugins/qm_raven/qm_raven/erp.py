@@ -4,6 +4,9 @@ from frappe.model import get_permitted_fields
 from frappe_mcp import MCP
 from werkzeug.wrappers import Response
 
+FRAPPE_PAGE_SIZE = 20
+QM_RESULT_CHARS = 100_000 - 1_000
+
 server = MCP(name="qm-erp")
 read = {"readOnlyHint": True, "destructiveHint": False}
 
@@ -51,7 +54,7 @@ def describe_doctype(doctype: str):
 
 
 @server.tool(
-    description="Page through up to 20 ERP records at a time. Supply field names and exact field-value filters from describe_doctype.",
+    description="Page through ERP records using start and limit. Supply field names and exact field-value filters from describe_doctype.",
     annotations=read,
 )
 def list_documents(
@@ -59,7 +62,7 @@ def list_documents(
     fields: list[str] | None = None,
     filters: dict | None = None,
     start: int = 0,
-    limit: int = 20,
+    limit: int = FRAPPE_PAGE_SIZE,
 ):
     available = columns(doctype)
     fields = fields or ["name", "modified"]
@@ -71,16 +74,31 @@ def list_documents(
         or not all(isinstance(v, (str, int, float)) for v in filters.values())
     ):
         raise frappe.ValidationError("Use visible fields and exact values only")
-    if not 1 <= limit <= 20:
-        raise frappe.ValidationError("Use Frappe pages of 1 to 20 records and advance start for more")
-    rows = client.get_list(
-        doctype,
-        fields=fields,
-        filters=filters,
-        limit_start=max(0, int(start)),
-        limit_page_length=limit,
-    )
-    return frappe.as_json(rows)
+    if start < 0 or limit < 1:
+        raise frappe.ValidationError("Use a nonnegative start and positive limit")
+    rows = []
+    remaining = QM_RESULT_CHARS - 2
+    while len(rows) < limit:
+        size = min(FRAPPE_PAGE_SIZE, limit - len(rows))
+        page = client.get_list(
+            doctype,
+            fields=fields,
+            filters=filters,
+            order_by="modified desc, name desc",
+            limit_start=start + len(rows),
+            limit_page_length=size,
+        )
+        for row in page:
+            encoded = frappe.as_json(row, indent=None)
+            remaining -= len(encoded) + int(bool(rows))
+            if remaining < 0:
+                raise frappe.ValidationError(
+                    "Result exceeds the chat tool budget. Request fewer records or fields."
+                )
+            rows.append(encoded)
+        if len(page) < size:
+            break
+    return "[" + ",".join(rows) + "]"
 
 
 @server.tool(description="Read the visible fields of an ERP document by its exact name.", annotations=read)

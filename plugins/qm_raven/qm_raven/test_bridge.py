@@ -41,7 +41,7 @@ class TestBridge(TestCase):
 
     def test_private_chat(self):
         dm = create_direct_message_channel(self.bot)
-        with patch.object(frappe, "enqueue") as enqueue, patch("requests.Session.post") as send:
+        with patch.object(frappe, "enqueue") as enqueue, patch("requests.post") as send:
             send.return_value.status_code = 200
             message = send_message(dm, "hello")
             job = next(
@@ -95,8 +95,15 @@ class TestBridge(TestCase):
             erp.describe_doctype("User")
         with self.assertRaises(frappe.ValidationError):
             erp.list_documents("ToDo", ["*"])
-        with self.assertRaises(frappe.ValidationError):
-            erp.list_documents("ToDo", limit=21)
+        with patch.object(
+            erp.client, "get_list", side_effect=[[{"name": str(n)} for n in range(20)], [{"name": "last"}]]
+        ) as read:
+            self.assertEqual(len(json.loads(erp.list_documents("ToDo", limit=21))), 21)
+            self.assertEqual(read.call_args.kwargs["limit_start"], 20)
+        with patch.object(
+            erp.client, "get_list", return_value=[{"name": "x" * erp.QM_RESULT_CHARS}]
+        ), self.assertRaises(frappe.ValidationError):
+            erp.list_documents("ToDo")
         frappe.set_user(self.bob)
         self.assertEqual(json.loads(erp.list_documents("ToDo", filters={"name": todo.name})), [])
         with self.assertRaises(frappe.PermissionError):
@@ -139,7 +146,7 @@ class TestBridge(TestCase):
         key = view["actions"][0]["key"]
         with self.assertRaises(frappe.PermissionError):
             approvals.decide(mid, "hilo_allow_always")
-        with patch.object(frappe, "enqueue") as queued, patch("requests.Session.post") as send:
+        with patch.object(frappe, "enqueue") as queued, patch("requests.post") as send:
             send.return_value.status_code = 200
             self.assertTrue(approvals.decide(mid, key)["queued"])
             self.assertTrue(approvals.review(mid)["pending"])

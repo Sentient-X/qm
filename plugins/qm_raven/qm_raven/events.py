@@ -8,10 +8,8 @@ from zoneinfo import ZoneInfo
 import frappe
 import requests
 from frappe.utils.password import encrypt, decrypt
-from frappe.utils.background_jobs import get_queue, MAX_QUEUED_JOBS
+from frappe.utils.background_jobs import get_queue, get_queues_timeout, MAX_QUEUED_JOBS
 from frappe.utils import get_datetime, get_system_timezone
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 from qm_raven.protocol import encode, number, signature
 
@@ -244,16 +242,7 @@ def send_event(channel_id, actor, author, envelope, detail):
         event[event["type"].partition(".")[0]] = {**detail, "user": people[actor]}
     body = json.dumps(event, separators=(",", ":"))
     at = str(int(time.time()))
-    session = requests.Session()
-    session.mount(
-        "https://",
-        HTTPAdapter(
-            max_retries=Retry(
-                total=3, backoff_factor=1, status_forcelist=(429, 502, 503, 504), allowed_methods={"POST"}
-            )
-        ),
-    )
-    response = session.post(
+    response = requests.post(
         config["url"] + "/v1/surfaces/raven/events",
         data=body,
         headers={
@@ -262,7 +251,7 @@ def send_event(channel_id, actor, author, envelope, detail):
             "X-Agent-App-Request-Timestamp": at,
             "X-Agent-App-Signature": signature(config["secret"], at, body),
         },
-        timeout=30,
+        timeout=get_queues_timeout()["default"] / 2,
         allow_redirects=False,
     )
     response.raise_for_status()
