@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import frappe
 import requests
 from frappe.utils.password import encrypt, decrypt
+from frappe.utils.background_jobs import get_queue, MAX_QUEUED_JOBS
 from frappe.utils import get_datetime, get_system_timezone
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -169,13 +170,24 @@ def schedule(delivery_id):
 
 
 def retry_pending():
-    if frappe.conf.get("qm_raven"):
-        for delivery_id in frappe.get_all(
-            "Integration Request",
-            filters={"integration_request_service": "QM Raven", "status": "Queued"},
-            pluck="name",
-            order_by="creation asc",
-        ):
+    if not frappe.conf.get("qm_raven"):
+        return
+    available = int(frappe.conf.get("max_queued_jobs") or MAX_QUEUED_JOBS) - get_queue("default").count
+    if available <= 0:
+        return
+    pending = frappe.get_all(
+        "Integration Request",
+        filters={"integration_request_service": "QM Raven", "status": "Queued"},
+        pluck="name",
+        order_by="modified asc, name asc",
+        limit=available,
+    )
+    if pending:
+        table = frappe.qb.DocType("Integration Request")
+        frappe.qb.update(table).set(table.modified, frappe.utils.now_datetime()).where(
+            table.name.isin(pending)
+        ).run()
+        for delivery_id in pending:
             schedule(delivery_id)
 
 

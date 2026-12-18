@@ -89,6 +89,15 @@ def attachment(channel, data, service):
     }
 
 
+def workspaces(users):
+    members = defaultdict(set)
+    for row in frappe.get_all(
+        "Raven Workspace Member", filters={"user": ["in", list(users)]}, fields=["workspace", "user"]
+    ):
+        members[row.workspace].add(row.user)
+    return {name for name, group in members.items() if users <= group}
+
+
 def searchable(people, service):
     ids = frappe.get_all("Raven Channel Member", filters={"user_id": service}, pluck="channel_id")
     channels = frappe.get_all(
@@ -97,21 +106,17 @@ def searchable(people, service):
         fields=["name", "channel_name", "workspace", "type"],
     )
     rooms = defaultdict(set)
-    spaces = defaultdict(set)
+    spaces = workspaces(set(people))
     for row in frappe.get_all(
         "Raven Channel Member",
         filters={"channel_id": ["in", ids], "user_id": ["in", list(people)]},
         fields=["channel_id", "user_id"],
     ):
         rooms[row.channel_id].add(row.user_id)
-    for row in frappe.get_all(
-        "Raven Workspace Member", filters={"user": ["in", list(people)]}, fields=["workspace", "user"]
-    ):
-        spaces[row.workspace].add(row.user)
     return {
         row.name: row.channel_name
         for row in channels
-        if people.keys() <= (spaces[row.workspace] if row.type in ("Public", "Open") else rooms[row.name])
+        if (row.workspace in spaces if row.type in ("Public", "Open") else people.keys() <= rooms[row.name])
     }
 
 

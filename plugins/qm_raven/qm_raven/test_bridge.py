@@ -50,6 +50,11 @@ class TestBridge(TestCase):
             self.assertTrue(job.pop("enqueue_after_commit"))
             delivery_id = job["delivery_id"]
             enqueue.reset_mock()
+            with patch("qm_raven.events.get_queue") as backlog:
+                backlog.return_value.count = 500
+                with patch.dict(frappe.conf, {"max_queued_jobs": 500}):
+                    events.retry_pending()
+                    enqueue.assert_not_called()
             events.retry_pending()
             self.assertIn(delivery_id, [c.kwargs["delivery_id"] for c in enqueue.call_args_list])
             events.deliver(delivery_id)
@@ -90,6 +95,8 @@ class TestBridge(TestCase):
             erp.describe_doctype("User")
         with self.assertRaises(frappe.ValidationError):
             erp.list_documents("ToDo", ["*"])
+        with self.assertRaises(frappe.ValidationError):
+            erp.list_documents("ToDo", limit=21)
         frappe.set_user(self.bob)
         self.assertEqual(json.loads(erp.list_documents("ToDo", filters={"name": todo.name})), [])
         with self.assertRaises(frappe.PermissionError):
@@ -116,9 +123,13 @@ class TestBridge(TestCase):
         doc = frappe.get_doc("Raven Message", mid)
         from raven.api.chat_stream import get_messages
 
+        other = send_message(dm, "ordinary text")
+        frappe.db.set_value("Raven Message", other.name, "json", json.dumps({"label": "qm_review"}))
         with patch("raven.api.chat_stream.track_channel_visit"):
             rows = get_messages(dm)["messages"]
         self.assertTrue(next(row for row in rows if row.name == mid).qm_review)
+        self.assertFalse(next(row for row in rows if row.name == other.name).qm_review)
+        self.assertTrue(all("json" not in row for row in rows))
         self.assertIn("/qm-review?message_id=", doc.text)
         self.assertNotIn("confidential", doc.text + str(doc.json))
         self.assertNotIn("hilo_deny", str(doc.json))
@@ -222,8 +233,8 @@ class TestBridge(TestCase):
             api.resolve(channel, {**recipient, "confirmed": [self.alice]}, self.bot)
         created = api.resolve(channel, {**recipient, "confirmed": [self.bob]}, self.bot)
         self.assertEqual(protocol.decode(created["chat"]), create_direct_message_channel(self.bob))
-        from qm_raven.directory import lookup, workspaces
-        from qm_raven.history import searchable
+        from qm_raven.directory import lookup
+        from qm_raven.history import searchable, workspaces
 
         with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
 

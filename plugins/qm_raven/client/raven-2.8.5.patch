@@ -314,39 +314,68 @@ index cfc78c1..5dc0649 100644
 +    qm_review?: boolean | 0 | 1,
      name: string,
 diff --git a/raven/api/chat_stream.py b/raven/api/chat_stream.py
-index 14c4424..bc48f8b 100644
+index 14c4424..a83acea 100644
 --- a/raven/api/chat_stream.py
 +++ b/raven/api/chat_stream.py
-@@ -4,3 +4,4 @@ import frappe
- from frappe import _
--from frappe.query_builder import Order
-+from frappe.query_builder import Case, Order
-+from frappe.query_builder.functions import Locate
+@@ -6,3 +6,3 @@ from frappe.query_builder import Order
  
-@@ -38,2 +39,3 @@ def get_messages(channel_id: str, limit: int = 20, base_message: str | None = No
+-from raven.utils import track_channel_visit
++from raven.utils import has_qm_review, track_channel_visit
+ 
+@@ -38,2 +38,3 @@ def get_messages(channel_id: str, limit: int = 20, base_message: str | None = No
  			message.message_reactions,
-+			Case().when(Locate('"qm_review"', message.json) > 0, 1).else_(0).as_("qm_review"),
++			message.json,
  			message.is_reply,
-@@ -146,2 +148,3 @@ def fetch_older_messages(
+@@ -64,2 +65,4 @@ def get_messages(channel_id: str, limit: int = 20, base_message: str | None = No
+ 	)
++	for row in messages:
++		row.qm_review = has_qm_review(row.pop("json", None))
+ 
+@@ -146,2 +149,3 @@ def fetch_older_messages(
  			message.message_reactions,
-+			Case().when(Locate('"qm_review"', message.json) > 0, 1).else_(0).as_("qm_review"),
++			message.json,
  			message.is_reply,
-@@ -258,2 +261,3 @@ def fetch_newer_messages(
+@@ -176,2 +180,4 @@ def fetch_older_messages(
+ 	)
++	for row in messages:
++		row.qm_review = has_qm_review(row.pop("json", None))
+ 
+@@ -258,2 +264,3 @@ def fetch_newer_messages(
  			message.message_reactions,
-+			Case().when(Locate('"qm_review"', message.json) > 0, 1).else_(0).as_("qm_review"),
++			message.json,
  			message.is_reply,
+@@ -285,2 +292,4 @@ def fetch_newer_messages(
+ 	)
++	for row in messages:
++		row.qm_review = has_qm_review(row.pop("json", None))
+ 
 diff --git a/raven/raven_messaging/doctype/raven_message/raven_message.py b/raven/raven_messaging/doctype/raven_message/raven_message.py
-index 0403b28..02b1475 100644
+index 0403b28..40e11f5 100644
 --- a/raven/raven_messaging/doctype/raven_message/raven_message.py
 +++ b/raven/raven_messaging/doctype/raven_message/raven_message.py
-@@ -600,2 +600,3 @@ class RavenMessage(Document):
+@@ -14,2 +14,3 @@ from raven.ai.ai import handle_ai_thread_message, handle_bot_dm
+ from raven.api.raven_channel import get_peer_user
++from raven.utils import has_qm_review
+ from raven.notification import (
+@@ -600,2 +601,3 @@ class RavenMessage(Document):
  						"message_reactions": self.message_reactions,
-+						"qm_review": bool(self.json and isinstance(frappe.parse_json(self.json), dict) and frappe.parse_json(self.json).get("qm_review")),
++						"qm_review": has_qm_review(self.json),
  						"is_bot_message": self.is_bot_message,
-@@ -648,2 +649,3 @@ class RavenMessage(Document):
+@@ -648,2 +650,3 @@ class RavenMessage(Document):
  						"message_reactions": self.message_reactions,
-+						"qm_review": bool(self.json and isinstance(frappe.parse_json(self.json), dict) and frappe.parse_json(self.json).get("qm_review")),
++						"qm_review": has_qm_review(self.json),
  						"thumbnail_width": self.thumbnail_width,
+diff --git a/raven/utils.py b/raven/utils.py
+index e52fb0a..8ba5210 100644
+--- a/raven/utils.py
++++ b/raven/utils.py
+@@ -225 +225,6 @@ def clear_thread_reply_count_cache(thread_id: str):
+ 	frappe.cache().hdel("raven:thread_reply_count", thread_id)
++
++
++def has_qm_review(value):
++	data = frappe.parse_json(value) if value else None
++	return isinstance(data, dict) and bool(data.get("qm_review"))
 diff --git a/types/Messaging/Message.ts b/types/Messaging/Message.ts
 index 7d116ca..d59b95c 100644
 --- a/types/Messaging/Message.ts

@@ -8,7 +8,7 @@ from raven.api.raven_channel_member import add_channel_members
 from raven.api.workspaces import can_create_channel
 
 from qm_raven.events import participants
-from qm_raven.history import membership, named_channel
+from qm_raven.history import membership, named_channel, workspaces
 from qm_raven.protocol import encode
 
 
@@ -60,15 +60,6 @@ def lookup(recipients, service):
     if set(enabled) != users.keys():
         raise frappe.PermissionError
     return users.values()
-
-
-def workspaces(users):
-    members = defaultdict(set)
-    for row in frappe.get_all(
-        "Raven Workspace Member", filters={"user": ["in", list(users)]}, fields=["workspace", "user"]
-    ):
-        members[row.workspace].add(row.user)
-    return {name for name, group in members.items() if users <= group}
 
 
 def group_label(users):
