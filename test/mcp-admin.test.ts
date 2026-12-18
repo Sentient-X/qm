@@ -36,6 +36,8 @@ test("MCP admin validates and preserves credential scope, without returning secr
       headers,
       body: JSON.stringify({ url: "https://tools.example.com/mcp", validate: false, ...body }),
     });
+  assert.equal((await put({ auth: "none", personalOnly: true })).status, 400);
+  assert.equal((await put({ auth: "oauth-user", personalOnly: "true" })).status, 400);
   assert.equal((await put({ credentialScope: "other" })).status, 400);
   assert.equal((await put({ credentialScope: "per-user" })).status, 400);
   assert.equal(

@@ -7,7 +7,6 @@
     class="d-flex flex-wrap"
     id="qm-review"
     data-message-id="{{ message_id | e }}"
-    data-token="{{ token | e }}"
     data-pending="{{ 1 if card.pending else 0 }}"
   >
     {% for action in card.actions %}
@@ -22,7 +21,7 @@
   </div>
   <p role="status" id="qm-status">{% if card.pending %}Sending decision…{% endif %}</p>
   <script>
-    {
+    frappe.ready(function () {
       const panel = document.getElementById("qm-review");
       const status = document.getElementById("qm-status");
       const buttons = panel.querySelectorAll("button");
@@ -36,19 +35,18 @@
             buttons.forEach((b) => (b.disabled = true));
             status.textContent = "Sending decision…";
             try {
-              const response = await fetch("/api/method/qm_raven.approvals.decide", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": panel.dataset.token },
-                body: JSON.stringify({ message_id: panel.dataset.messageId, key: button.dataset.key }),
+              const response = await frappe.xcall("qm_raven.approvals.decide", {
+                message_id: panel.dataset.messageId,
+                key: button.dataset.key,
               });
-              if (!response.ok || !(await response.json()).message?.queued) throw new Error();
+              if (!response?.queued) throw new Error("Decision was not queued");
               setTimeout(() => location.reload(), 2000);
             } catch {
               status.textContent = "Couldn’t confirm the decision. Refresh before retrying.";
             }
           }),
       );
-    }
+    });
   </script>
   {% else %}
   <h3>No pending decision for this account</h3>

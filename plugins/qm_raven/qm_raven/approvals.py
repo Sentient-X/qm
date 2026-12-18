@@ -5,7 +5,6 @@ import time
 from urllib.parse import urlencode
 
 import frappe
-from frappe.utils.background_jobs import is_job_enqueued
 from frappe.utils.password import decrypt, encrypt
 
 from qm_raven.events import parent, participants, queue
@@ -64,6 +63,15 @@ def job_key(message_id):
     return "qm-review-" + message_id
 
 
+def pending(job):
+    return bool(
+        frappe.db.exists(
+            "Integration Request",
+            {"name": job, "integration_request_service": "QM Raven", "status": "Queued"},
+        )
+    )
+
+
 def choice(action):
     return hashlib.sha256(action["id"].encode()).hexdigest()
 
@@ -77,7 +85,7 @@ def review(message_id: str):
         "active": True,
         "summary": data["summary"],
         "details": data["details"],
-        "pending": is_job_enqueued(job_key(doc.name)),
+        "pending": pending(job_key(doc.name)),
         "actions": [{"key": choice(a), "label": a["label"], "style": a["style"]} for a in data["actions"]],
     }
 
@@ -89,7 +97,7 @@ def decide(message_id: str, key: str):
     if not action:
         raise frappe.PermissionError
     job = job_key(doc.name)
-    if is_job_enqueued(job):
+    if pending(job):
         raise frappe.ValidationError("Decision already in progress")
     queue(doc, "action.invoked", frappe.session.user, f"{doc.name}:{key}", {"id": action["id"]}, job_id=job)
     return {"queued": True}

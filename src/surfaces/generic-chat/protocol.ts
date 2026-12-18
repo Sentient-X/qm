@@ -8,12 +8,16 @@ import { isValidMcpServerId } from "../../mcp/mcp-server-store.ts";
 export const GENERIC_CHAT = "partner-chat";
 export const ANDO = "ando";
 export const RAVEN = "raven";
+export function channelLabel(label: string) {
+  return label.startsWith("#") ? label.slice(1) : label;
+}
 
 const MAX_CLOCK_SKEW_S = 300;
 const MESSAGE_ID_WIDTH = 20;
 
 const ID = /^[A-Za-z0-9_-]+$/;
-const id = z.string().regex(ID);
+export const genericChatIdSchema = z.string().regex(ID);
+const id = genericChatIdSchema;
 const originSchema = z.url().refine((value) => URL.canParse(value) && new URL(value).origin === value);
 export const genericChatMessageIdSchema = z.string().regex(/^\d+$/);
 const user = z.object({

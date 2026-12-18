@@ -3,8 +3,7 @@ import type { RunStore } from "../../runs/run-store.ts";
 import type { TurnStream } from "../../runs/turn-stream.ts";
 import { CURATED_ACK_EMOJI, DEFAULT_ACK_REACTIONS } from "../../slack/ack-emoji.ts";
 import type { Delivery, GatewayContext } from "../../types.ts";
-import { hashId } from "../../util/crypto.ts";
-import { MAX_RECENT_MESSAGES, clipText } from "../context-window.ts";
+import { MAX_RECENT_MESSAGES, MAX_CONTEXT_MESSAGE_CHARS, clipText } from "../context-window.ts";
 import { reportFailureAs, swallowAs } from "../../util/errors.ts";
 import { reactionDetectGuidance, reactionInstruction } from "../reactions.ts";
 import { createRunWaiter } from "../run-wait.ts";
@@ -28,7 +27,14 @@ export type GenericChatTurns = ReturnType<typeof createGenericChatTurns>;
 
 function gatewayContext(where: GenericChatRef, chatName: string | undefined, hasTargets: boolean): GatewayContext {
   const hostIds = { chat: where.chat, ...(where.thread ? { thread: where.thread } : {}) };
-  const reactions = { instructions: reactionInstruction("", hasTargets), reactionGuidance: reactionDetectGuidance("") };
+  const reactions = {
+    instructions:
+      reactionInstruction("", false) +
+      (hasTargets
+        ? " To react to a recent message, copy its numeric id exactly into [[react: eyes @ 1790000000.12345]] in place of the example id."
+        : ""),
+    reactionGuidance: reactionDetectGuidance(""),
+  };
   if (where.kind === "dm") return { location: "a direct message with the user", hostIds, ...reactions };
   return {
     location: chatName ? `the group chat "${chatName}"` : "a group chat",
@@ -81,7 +87,7 @@ export function createGenericChatTurns(
   function start(turn: GenericChatTurn): Promise<void> {
     const { where, body } = turn;
     const label = `chat=${where.chat} at=${turn.trigger}`;
-    const targets = new Map<string, string>();
+    const targets = new Set<string>();
     const transport = createGenericChatTransport(deps, turn, targets);
     return new Promise<void>((resolve, reject) => {
       const done = runSurfaceTurn({ flow, label: surface, reportEditRef }, transport, {
@@ -103,14 +109,12 @@ export function createGenericChatTurns(
                   .catch(swallowAs("raven: recent history", undefined))
               : undefined;
           const overheard = recent?.messages.map((m) => {
-            const id = "~" + hashId([m.ts], 12);
-            targets.set(id, m.ts);
-            targets.set(m.ts, m.ts);
+            targets.add(m.ts);
             return {
               ts: m.ts,
               role: m.isSelf ? ("self" as const) : ("user" as const),
-              name: m.isSelf ? "QM" : m.name,
-              text: "[" + id + "] " + clipText(m.text, 1500),
+              name: m.isSelf ? "self" : m.name,
+              text: clipText(m.text, MAX_CONTEXT_MESSAGE_CHARS),
               ...(m.files?.length ? { files: m.files } : {}),
             };
           });

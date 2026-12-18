@@ -7,6 +7,8 @@ import { GenericChatHttpError, type GenericChatClient, GENERIC_CHAT_CLAIM_MS } f
 import { signedGenericChatHandler } from "../generic-chat/inbound.ts";
 import {
   RAVEN,
+  genericChatRef,
+  genericChatIdSchema,
   genericChatMessageId,
   genericChatTs,
   genericChatMessageIdSchema,
@@ -87,20 +89,26 @@ export function createRavenClient(send: AddressFetch = publicFetch): GenericChat
       const tone = message.skin_tone;
       const emoji =
         tone && tone >= 2 && tone <= 6
-          ? change.emoji.replace(/\uFE0F$/u, "") + String.fromCodePoint(0x1f3fb + tone - 2)
+          ? (change.emoji.endsWith("\uFE0F") ? change.emoji.slice(0, -1) : change.emoji) +
+            String.fromCodePoint(0x1f3fb + tone - 2)
           : change.emoji;
       return call(account, "react", { ...message, ...change, emoji });
     },
-    async resolveChat(where, target) {
-      return z
-        .object({
-          chat: z
-            .string()
-            .regex(/^[a-zA-Z0-9_-]+$/)
-            .optional(),
-          members: z.array(z.string()).min(1),
-        })
-        .parse(await call(where.account, "resolve", { chat_id: where.chat, ...target }));
+    async resolveChat(where, target, internal) {
+      const resolve = async (confirmed?: string[]) =>
+        z
+          .object({ chat: genericChatIdSchema.optional(), members: z.array(z.string()).min(1) })
+          .parse(await call(where.account, "resolve", { chat_id: where.chat, ...target, confirmed }));
+      const found = await resolve();
+      if (!(await Promise.all(found.members.map((email) => email && internal(email.toLowerCase())))).every(Boolean))
+        throw new GenericChatHttpError(403, "Raven destination includes unverified members");
+      const recipient = target.recipient ? found.members[0] : undefined;
+      const chat = recipient || target.participants ? (await resolve(found.members)).chat : found.chat;
+      if (!chat) throw new Error("Missing Raven destination");
+      return {
+        target: genericChatRef({ surface: RAVEN, account: where.account, kind: recipient ? "dm" : "group", chat }),
+        ...(recipient ? { recipient } : {}),
+      };
     },
     async attachment(where, { viewer, ts, channelName }) {
       return genericChatFileSchema.parse(

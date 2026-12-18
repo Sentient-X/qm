@@ -1,5 +1,4 @@
 import html
-import re
 
 import frappe
 from bs4 import BeautifulSoup
@@ -27,23 +26,31 @@ def render(body, channel):
                 people[alias] = None if alias in people else row.name
     if not people:
         return text
-    names = "|".join(re.escape(alias) for alias in sorted(people, key=len, reverse=True))
-    pattern = re.compile(r"(?<![\w@])@(" + names + r")(?![\w@-])")
+    lengths = sorted({len(alias) for alias in people}, reverse=True)
     soup = BeautifulSoup(text, "html.parser")
-    for node in list(soup.find_all(string=pattern)):
+    for node in list(soup.find_all(string=lambda s: s and "@" in s)):
         if node.find_parent(["pre", "code", "a"]):
             continue
         start = 0
-        for match in pattern.finditer(node):
-            alias = match[1]
-            if not people[alias]:
+        for pos, char in enumerate(node):
+            if pos < start or char != "@" or (pos and (node[pos - 1].isalnum() or node[pos - 1] in "_@")):
                 continue
-            mention = soup.new_tag(
-                "span", attrs={"data-type": "userMention", "data-id": people[alias], "data-label": alias}
-            )
-            mention.string = match[0]
-            node.insert_before(node[start : match.start()], mention)
-            start = match.end()
+            for length in lengths:
+                end = pos + length + 1
+                if end > len(node) or (end < len(node) and (node[end].isalnum() or node[end] in "_@-")):
+                    continue
+                alias = node[pos + 1 : end]
+                if alias not in people:
+                    continue
+                if people[alias]:
+                    mention = soup.new_tag(
+                        "span",
+                        attrs={"data-type": "userMention", "data-id": people[alias], "data-label": alias},
+                    )
+                    mention.string = node[pos:end]
+                    node.insert_before(node[start:pos], mention)
+                    start = end
+                break
         if start:
             node.replace_with(node[start:])
     return str(soup)

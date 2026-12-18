@@ -12,3 +12,5 @@ doc_events = {
 }
 raven_message_reaction_after_delete = ["qm_raven.events.reaction_removed"]
 auth_hooks = ["qm_raven.auth.restrict_access"]
+
+scheduler_events = {"all": ["qm_raven.events.retry_pending"]}

@@ -13,5 +13,4 @@ def get_context(context):
         raise frappe.Redirect
     context.message_id = frappe.form_dict.message_id
     context.card = review(context.message_id)
-    context.token = frappe.sessions.get_csrf_token()
     context.no_cache = 1

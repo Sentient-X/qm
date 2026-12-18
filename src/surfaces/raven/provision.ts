@@ -21,7 +21,10 @@ const settings = z.object({
   ERP_OAUTH_CLIENT_ID: text,
   GOOGLE_OAUTH_CLIENT_ID: text,
   GOOGLE_OAUTH_CLIENT_SECRET: text,
-  GOOGLE_WORKSPACE_DOMAIN: text.toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]+$/),
+  GOOGLE_WORKSPACE_DOMAIN: text
+    .toLowerCase()
+    .pipe(z.hostname())
+    .refine((name) => name.includes(".")),
 });
 
 export async function provision(env: NodeJS.ProcessEnv) {
@@ -98,18 +101,6 @@ export async function provision(env: NodeJS.ProcessEnv) {
         updatedBy: "raven-setup",
         ...(current?.tools ? { tools: current.tools } : {}),
       });
-      if (!existing.allowedEmails)
-        await runTenantCommand(
-          operator,
-          [
-            "settings",
-            "set",
-            config.QM_TENANT,
-            "allowedEmails",
-            JSON.stringify(["@" + config.GOOGLE_WORKSPACE_DOMAIN]),
-          ],
-          () => {},
-        );
       await runTenantCommand(
         operator,
         ["settings", "set", config.QM_TENANT, "raven", JSON.stringify(raven.data)],

@@ -1,4 +1,5 @@
 import hashlib
+from collections import defaultdict
 
 import frappe
 from raven.api.raven_channel import create_direct_message_channel
@@ -24,7 +25,7 @@ def resolve(channel, data, service):
         }
     if "participants" in data:
         return group(channel, viewer, data, service)
-    user = lookup(data["recipient"].strip(), service)
+    (user,) = lookup([data["recipient"]], service)
     if user.name not in people and not workspaces({viewer, service, user.name}):
         raise frappe.PermissionError
     if not data.get("confirmed"):
@@ -34,32 +35,40 @@ def resolve(channel, data, service):
     return {"chat": encode(create_direct_message_channel(user.name)), "members": [user.email]}
 
 
-def lookup(recipient, service):
-    users = frappe.get_all(
+def lookup(recipients, service):
+    requested = {name.strip().casefold() for name in recipients}
+    if not requested or "" in requested:
+        raise frappe.PermissionError
+    matches = defaultdict(list)
+    for row in frappe.get_all(
         "User",
-        filters={
-            "enabled": 1,
-            "user_type": "System User",
-            "email" if "@" in recipient else "full_name": recipient,
-        },
-        fields=["name", "email"],
-        limit=2,
+        filters={"enabled": 1, "user_type": "System User"},
+        or_filters={"email": ["in", list(requested)], "full_name": ["in", list(requested)]},
+        fields=["name", "email", "full_name"],
+    ):
+        for alias in {row.email.casefold(), (row.full_name or "").casefold()}:
+            if alias in requested and ("@" not in alias or alias == row.email.casefold()):
+                matches[alias].append(row)
+    if any(len(matches[name]) != 1 for name in requested):
+        raise frappe.PermissionError
+    users = {rows[0].name: rows[0] for rows in matches.values()}
+    if users.keys() & {service, "Guest", "Administrator"}:
+        raise frappe.PermissionError
+    enabled = frappe.get_all(
+        "Raven User", filters={"name": ["in", list(users)], "type": "User", "enabled": 1}, pluck="name"
     )
-    if len(users) != 1 or users[0].name in (service, "Guest", "Administrator"):
+    if set(enabled) != users.keys():
         raise frappe.PermissionError
-    user = users[0]
-    if not frappe.db.exists("Raven User", {"name": user.name, "type": "User", "enabled": 1}):
-        raise frappe.PermissionError
-    return user
+    return users.values()
 
 
 def workspaces(users):
-    return set.intersection(
-        *(
-            set(frappe.get_all("Raven Workspace Member", filters={"user": u}, pluck="workspace"))
-            for u in users
-        )
-    )
+    members = defaultdict(set)
+    for row in frappe.get_all(
+        "Raven Workspace Member", filters={"user": ["in", list(users)]}, fields=["workspace", "user"]
+    ):
+        members[row.workspace].add(row.user)
+    return {name for name, group in members.items() if users <= group}
 
 
 def group_label(users):
@@ -73,13 +82,9 @@ def verify_group(channel, service):
 
 
 def group(channel, viewer, data, service):
-    if not 1 <= len(data["participants"]) <= 8:
-        raise frappe.PermissionError
-    users = {viewer: data["viewer"]}
-    for recipient in data["participants"]:
-        user = lookup(recipient.strip(), service)
-        users[user.name] = user.email
-    if not 2 <= len(users) <= 8:
+    users = {user.name: user.email for user in lookup(data["participants"], service)}
+    users[viewer] = data["viewer"]
+    if len(users) < 2:
         raise frappe.PermissionError
     emails = sorted(users.values())
     members = set(users) | {service}

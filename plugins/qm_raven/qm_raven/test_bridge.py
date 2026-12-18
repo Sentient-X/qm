@@ -48,7 +48,13 @@ class TestBridge(TestCase):
                 c.kwargs for c in enqueue.call_args_list if c.args and c.args[0] == "qm_raven.events.deliver"
             )
             self.assertTrue(job.pop("enqueue_after_commit"))
-            events.deliver(**job)
+            delivery_id = job["delivery_id"]
+            enqueue.reset_mock()
+            events.retry_pending()
+            self.assertIn(delivery_id, [c.kwargs["delivery_id"] for c in enqueue.call_args_list])
+            events.deliver(delivery_id)
+            events.deliver(delivery_id)
+            send.assert_called_once()
             body = json.loads(send.call_args.kwargs["data"])
             self.assertEqual(body["chat"]["kind"], "dm")
             self.assertEqual(body["message"]["user"]["email"], self.alice)
@@ -108,6 +114,11 @@ class TestBridge(TestCase):
         result = api.post(api.channel_for(dm), data, self.config)
         mid = protocol.name(result["message_id"])
         doc = frappe.get_doc("Raven Message", mid)
+        from raven.api.chat_stream import get_messages
+
+        with patch("raven.api.chat_stream.track_channel_visit"):
+            rows = get_messages(dm)["messages"]
+        self.assertTrue(next(row for row in rows if row.name == mid).qm_review)
         self.assertIn("/qm-review?message_id=", doc.text)
         self.assertNotIn("confidential", doc.text + str(doc.json))
         self.assertNotIn("hilo_deny", str(doc.json))
@@ -120,10 +131,21 @@ class TestBridge(TestCase):
         with patch.object(frappe, "enqueue") as queued, patch("requests.Session.post") as send:
             send.return_value.status_code = 200
             self.assertTrue(approvals.decide(mid, key)["queued"])
+            self.assertTrue(approvals.review(mid)["pending"])
+            with self.assertRaises(frappe.ValidationError):
+                approvals.decide(mid, key)
             kwargs = queued.call_args.kwargs
             for field in ["enqueue_after_commit", "deduplicate", "job_id"]:
                 self.assertTrue(kwargs.pop(field))
+            frappe.set_user("Administrator")
+            send.side_effect = TimeoutError()
+            with self.assertRaises(TimeoutError):
+                events.deliver(**kwargs)
+            self.assertTrue(approvals.pending(kwargs["delivery_id"]))
+            send.side_effect = None
             events.deliver(**kwargs)
+            self.assertEqual(frappe.session.user, "Administrator")
+            self.assertFalse(approvals.pending(kwargs["delivery_id"]))
             action = json.loads(send.call_args.kwargs["data"])
             self.assertEqual(action["action"]["user"]["email"], self.alice)
             self.assertEqual(action["action"]["id"], "hilo_deny:opaque")
@@ -140,7 +162,8 @@ class TestBridge(TestCase):
                 approvals.decide(mid, key)
             queued.reset_mock()
             send_message(dm, "qm 1", is_reply=True, linked_message=mid)
-            self.assertEqual(queued.call_args.kwargs["envelope"]["type"], "message.created")
+            events.deliver(queued.call_args.kwargs["delivery_id"])
+            self.assertEqual(json.loads(send.call_args.kwargs["data"])["type"], "message.created")
 
     def test_mentions(self):
         from qm_raven.render import render
@@ -199,6 +222,19 @@ class TestBridge(TestCase):
             api.resolve(channel, {**recipient, "confirmed": [self.alice]}, self.bot)
         created = api.resolve(channel, {**recipient, "confirmed": [self.bob]}, self.bot)
         self.assertEqual(protocol.decode(created["chat"]), create_direct_message_channel(self.bob))
+        from qm_raven.directory import lookup, workspaces
+        from qm_raven.history import searchable
+
+        with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+
+            def reads(recipients):
+                sql.reset_mock()
+                peers = {person.name for person in lookup(recipients, self.bot)}
+                self.assertIn(workspace.name, workspaces(peers | {self.bot}))
+                searchable({key: {} for key in peers | {self.bot}}, self.bot)
+                return sql.call_count
+
+            self.assertEqual(reads([self.bob]), reads([self.bob, self.alice, self.bob]))
         group = {"viewer": self.alice, "participants": [self.bob]}
         roster = api.resolve(channel, group, self.bot)["members"]
         with self.assertRaises(frappe.PermissionError):

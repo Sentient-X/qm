@@ -1,4 +1,4 @@
-import { RAVEN } from "../../surfaces/generic-chat/protocol.ts";
+import { RAVEN, channelLabel } from "../../surfaces/generic-chat/protocol.ts";
 import type { SurfaceContextQuery, SurfaceContextResult } from "../../reach/reach.ts";
 import {
   checkChannelsForRoom,
@@ -92,12 +92,12 @@ async function resolveSurfaceTarget(
     if (cap.destination?.type === RAVEN && cap.destination.target) {
       return {
         source: RAVEN,
-        target: { conversationTarget: cap.destination.target, channelName: b.channel.trim().replace(/^#/, "") },
+        target: { conversationTarget: cap.destination.target, channelName: channelLabel(b.channel.trim()) },
         requiresInternalRoom: true,
       };
     }
     const searchRoom = audience.searchRoom;
-    const ref = b.channel.trim().replace(/^#/, "");
+    const ref = channelLabel(b.channel.trim());
     if (/^[CG][A-Z0-9]{6,}$/.test(ref)) {
       const verdict = await verifySurfaceChannelAccess(
         app,

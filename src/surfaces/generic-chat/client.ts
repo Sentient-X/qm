@@ -72,15 +72,9 @@ export interface GenericChatClient {
   readonly reactions?: readonly string[];
   resolveChat?(
     where: GenericChatRef,
-    target: {
-      viewer: string;
-      channel?: string;
-      recipient?: string;
-      confirmed?: string[];
-      participants?: string[];
-      create?: boolean;
-    },
-  ): Promise<{ chat?: string | undefined; members: string[] }>;
+    target: { viewer: string; channel?: string; recipient?: string; participants?: string[]; create?: boolean },
+    internal: (email: string) => Promise<boolean>,
+  ): Promise<{ target: string; recipient?: string }>;
   attachment?(
     where: GenericChatRef,
     options: { viewer: string; ts: string; channelName?: string },

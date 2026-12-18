@@ -1,3 +1,4 @@
+import hashlib
 import json
 import mimetypes
 import time
@@ -6,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import frappe
 import requests
+from frappe.utils.password import encrypt, decrypt
 from frappe.utils import get_datetime, get_system_timezone
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -141,22 +143,69 @@ def queue(doc, kind, actor, key, detail=None, job_id=None):
         "message": payload,
         "thread_id": thread,
     }
+    delivery_id = job_id or "qm-event-" + hashlib.sha256(event["event_id"].encode()).hexdigest()
+    payload = dict(
+        id=delivery_id, channel_id=channel.name, actor=actor, author=doc.owner, envelope=event, detail=detail
+    )
+    frappe.get_doc(
+        {
+            "doctype": "Integration Request",
+            "integration_request_service": "QM Raven",
+            "status": "Queued",
+            "data": encrypt(json.dumps(payload)),
+        }
+    ).insert(set_name=delivery_id, ignore_permissions=True, ignore_if_duplicate=True)
+    schedule(delivery_id)
+
+
+def schedule(delivery_id):
     frappe.enqueue(
         "qm_raven.events.deliver",
         enqueue_after_commit=True,
-        **({"job_id": job_id, "deduplicate": True} if job_id else {}),
-        channel_id=channel.name,
-        actor=actor,
-        author=doc.owner,
-        envelope=event,
-        detail=detail,
+        job_id=delivery_id,
+        deduplicate=True,
+        delivery_id=delivery_id,
     )
 
 
-def deliver(channel_id, actor, author, envelope, detail):
+def retry_pending():
+    if frappe.conf.get("qm_raven"):
+        for delivery_id in frappe.get_all(
+            "Integration Request",
+            filters={"integration_request_service": "QM Raven", "status": "Queued"},
+            pluck="name",
+            order_by="creation asc",
+        ):
+            schedule(delivery_id)
+
+
+def deliver(delivery_id):
+    sealed = frappe.db.get_value(
+        "Integration Request",
+        {"name": delivery_id, "integration_request_service": "QM Raven", "status": "Queued"},
+        "data",
+        for_update=True,
+    )
+    if not sealed:
+        return
+    payload = json.loads(decrypt(sealed))
+    if payload.pop("id") != delivery_id:
+        raise frappe.PermissionError
+    previous = frappe.session.user
+    try:
+        frappe.set_user(payload["actor"])
+        send_event(**payload)
+    finally:
+        frappe.set_user(previous)
+    frappe.db.delete("Integration Request", {"name": delivery_id, "integration_request_service": "QM Raven"})
+
+
+def send_event(channel_id, actor, author, envelope, detail):
     event = envelope
     config = frappe.conf.get("qm_raven")
     if not config or event["account"] != config["tenant"]:
+        return
+    if not frappe.db.exists("Raven Channel", channel_id):
         return
     channel = frappe.get_doc("Raven Channel", channel_id)
     people = participants(channel, config["user"])
@@ -173,9 +222,10 @@ def deliver(channel_id, actor, author, envelope, detail):
         from qm_raven.approvals import load
         from qm_raven.protocol import name
 
-        if actor != frappe.session.user:
+        try:
+            _, active = load(name(event["message"]["id"]))
+        except (frappe.DoesNotExistError, frappe.PermissionError):
             return
-        _, active = load(name(event["message"]["id"]))
         if not active or not any(a["id"] == detail["id"] for a in active["actions"]):
             return
     if detail:

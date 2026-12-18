@@ -19,6 +19,7 @@ import {
   AWAITING_APPROVAL,
   KEYCHAIN_ACTION_IDS,
   approvalButtons,
+  alwaysCovers,
   approvalCardValue,
   parseApprovalCardValue,
   grantCoverageNote,
@@ -191,6 +192,7 @@ function ravenApproval(record: RecordView, ids: string[] | undefined, key: strin
   const count = calls.length;
   const purpose =
     record.kind === "input" ? "Review a flagged message" : record.call?.tool || "Review the requested command";
+  const grantModes = { session: count === 1 && record.grantModes?.session === true, always: !!alwaysCovers(calls) };
   const details = calls
     .map((c) =>
       [
@@ -198,7 +200,7 @@ function ravenApproval(record: RecordView, ids: string[] | undefined, key: strin
         c.summary,
         c.call ? JSON.stringify(c.call, null, 2) : c.command,
         c.reason,
-        grantCoverageNote(c, (text) => text),
+        grantCoverageNote({ ...c, grantModes }, (text) => text),
       ]
         .filter(Boolean)
         .join("\n"),
@@ -206,14 +208,7 @@ function ravenApproval(record: RecordView, ids: string[] | undefined, key: strin
     .join("\n\n");
   const actions = approvalButtons({
     requestId: value,
-    grantModes: {
-      session: count === 1 && record.grantModes?.session === true,
-      always: calls.every(
-        (c) =>
-          c.grantModes?.always !== false &&
-          Boolean(c.grantCovers && c.grantCovers === record.grantCovers && c.grantCaution === record.grantCaution),
-      ),
-    },
+    grantModes,
   }).map((b) => surfaceAction(b, owner));
   return {
     key,
@@ -252,7 +247,10 @@ export async function genericChatCard(
       return {
         key,
         body: "Credential access requested",
-        review: { details: card.body, expiresAt: view.ask.expiresAt },
+        review: {
+          details: `Use your ${view.service} credential in ${view.conversation}${keychainCardWording(view).duration}.`,
+          expiresAt: view.ask.expiresAt,
+        },
         actions: card.actions.map((action) => ({
           ...action,
           ...(action.id.startsWith("keychain_allow_always:") ? { label: "Allow always" } : {}),

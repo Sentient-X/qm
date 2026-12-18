@@ -38,6 +38,7 @@ describeTwoTenants("Raven and ERP", (db) => {
     };
     await provision(env);
     await provision(env);
+    await assert.rejects(provision({ ...env, GOOGLE_WORKSPACE_DOMAIN: "example..org" }));
     await assert.rejects(provision({ ...env, ERP_SITE: "http://erp.example.org" }));
     const off = onTenantLoad(() => loadTenantSettings(db.app));
     t.after(off);
@@ -114,11 +115,11 @@ describeTwoTenants("Raven and ERP", (db) => {
       const transport = createGenericChatTransport(
         { client, app: {} as never, blobs: {} as never },
         { where, authorId: "a", trigger: "177" },
-        new Map([["~previous", history.messages[0]!.ts]]),
+        new Set([history.messages[0]!.ts]),
       );
       const start = sent.length;
       await transport.applyReactions([
-        { names: ["eyes"], targetId: "~previous" },
+        { names: ["eyes"], target: history.messages[0]!.ts },
         { names: ["eyes"], targetId: "~unknown" },
       ]);
       assert.deepEqual(
@@ -198,6 +199,7 @@ it("Raven binds decisions to the owner, thread and exact batch on the card", asy
   );
   assert.deepEqual(card.actions[0]?.userIds, ["alice"]);
   assert.doesNotMatch(card.body, /sensitive/);
+  assert.doesNotMatch(card.review!.details, /Allow session|Allow always/);
   assert.match(card.review!.details, /one[\s\S]*two/);
   const { invoke } = createGenericChatApprovals({ app: app as never, client: client as never });
   const click = {

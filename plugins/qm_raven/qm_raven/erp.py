@@ -76,7 +76,7 @@ def list_documents(
         fields=fields,
         filters=filters,
         limit_start=max(0, int(start)),
-        limit_page_length=max(1, min(100, int(limit))),
+        limit_page_length=max(1, int(limit)),
     )
     return frappe.as_json(rows)
 

@@ -1,4 +1,4 @@
-import { RAVEN } from "./generic-chat/protocol.ts";
+import { RAVEN, channelLabel } from "./generic-chat/protocol.ts";
 import { NO_FILES } from "../core/orchestrator/attach-tool.ts";
 import type { Tenant } from "../tenants/context.ts";
 import { isSessionTurn } from "../core/turn-origin.ts";
@@ -443,7 +443,7 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
       target.channel !== undefined &&
       conversation.channelRef &&
       (target.channel === conversation.channelRef ||
-        target.channel.replace(/^#/, "").toLowerCase() === conversation.channelName?.toLowerCase())
+        channelLabel(target.channel).toLowerCase() === conversation.channelName?.toLowerCase())
     ) {
       return { ok: true, destination: { ...currentDestination, target: conversation.channelRef } };
     }
@@ -457,7 +457,7 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
           ...(target.participants
             ? { participants: [...target.participants], create: opts?.mayOpenGroup === true }
             : {}),
-          ...(target.channel ? { channel: target.channel.replace(/^#/, "") } : {}),
+          ...(target.channel ? { channel: channelLabel(target.channel) } : {}),
           ...(target.recipient ? { recipient: target.recipient } : {}),
         },
       });
@@ -663,7 +663,7 @@ export function createSurfaceToolDeps(ctx: SurfaceToolsContext): SurfaceToolDeps
       const r = f.attachments?.length ? { ...r0, attachments: postedFileMetas(f.attachments) } : r0;
       spine.crossConversationPosts += 1;
       let label = `a group DM (${target.participants?.length ?? 0} people)`;
-      if (target.channel !== undefined) label = `#${target.channel.replace(/^#/, "")}`;
+      if (target.channel !== undefined) label = `#${channelLabel(target.channel)}`;
       else if (target.recipient !== undefined) label = `a DM to ${target.recipient}`;
       return { ...r, matched: label };
     },

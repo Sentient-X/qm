@@ -1,3 +1,4 @@
+from collections import defaultdict
 import mimetypes
 
 import frappe
@@ -90,16 +91,28 @@ def attachment(channel, data, service):
 
 def searchable(people, service):
     ids = frappe.get_all("Raven Channel Member", filters={"user_id": service}, pluck="channel_id")
-    channels = {}
-    for row in frappe.get_all(
+    channels = frappe.get_all(
         "Raven Channel",
         filters={"name": ["in", ids], "is_archived": 0, "is_direct_message": 0, "is_thread": 0},
-        fields=["name", "channel_name", "workspace", "type", "is_direct_message", "is_archived"],
+        fields=["name", "channel_name", "workspace", "type"],
+    )
+    rooms = defaultdict(set)
+    spaces = defaultdict(set)
+    for row in frappe.get_all(
+        "Raven Channel Member",
+        filters={"channel_id": ["in", ids], "user_id": ["in", list(people)]},
+        fields=["channel_id", "user_id"],
     ):
-        audience = participants(row, service)
-        if people.keys() <= audience.keys() and frappe.has_permission("Raven Channel", "read", row.name):
-            channels[row.name] = row.channel_name
-    return channels
+        rooms[row.channel_id].add(row.user_id)
+    for row in frappe.get_all(
+        "Raven Workspace Member", filters={"user": ["in", list(people)]}, fields=["workspace", "user"]
+    ):
+        spaces[row.workspace].add(row.user)
+    return {
+        row.name: row.channel_name
+        for row in channels
+        if people.keys() <= (spaces[row.workspace] if row.type in ("Public", "Open") else rooms[row.name])
+    }
 
 
 def history(channel, data, service):
@@ -109,14 +122,14 @@ def history(channel, data, service):
         if not data.get("match") or root:
             raise frappe.PermissionError
         rooms.update(searchable(people, service))
-    limit = max(1, min(500, int(data["count"])))
+    limit = max(1, int(data["count"]))
     m = frappe.qb.DocType("Raven Message")
     query = (
         frappe.qb.from_(m)
         .select(m.name, m.channel_id, m.owner, m.creation, m.content, m.message_reactions, m.file)
         .where(m.channel_id.isin(list(rooms)) & (m.message_type != "System"))
     )
-    if needle := data.get("match", "").strip().lower()[:200]:
+    if needle := data.get("match", "").strip().lower():
         query = query.where(Locate(needle, Lower(m.content)) > 0)
     if data.get("before_id"):
         before = frappe.get_doc("Raven Message", name(data["before_id"]))
