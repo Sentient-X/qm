@@ -83,63 +83,87 @@ function previewTpl(contact: Contact): TemplateResult {
   return html`${update ? plainText(update) : botAbout(contact.bot) || "No messages yet."}`;
 }
 
-function contactRow(contact: Contact, active: boolean): TemplateResult {
-  const { bot } = contact;
-  const persona = bot.persona;
-  const menuKey = `bot:${bot.key}`;
-  const menuOpen = sessionsState.openMenuId === menuKey;
-  const state = [active ? "active" : "", menuOpen ? "menu-open" : "", contact.unread ? "unread" : ""];
+export function botContactRow(props: {
+  key: string;
+  name: string;
+  status: string;
+  active: boolean;
+  avatar: TemplateResult;
+  preview: TemplateResult;
+  at?: number;
+  tint?: string;
+  menu?: TemplateResult;
+  menuOpen?: boolean;
+  unread?: boolean;
+  open: () => void;
+}): TemplateResult {
+  const state = [props.active ? "active" : "", props.menuOpen ? "menu-open" : "", props.unread ? "unread" : ""];
   return html`
-    <div
-      class="bot-contact-head ${state.join(" ")}"
-      style=${bot.persona ? botTintStyle(bot.persona) : nothing}
-      data-glide=${menuKey}
-    >
+    <div class="bot-contact-head ${state.join(" ")}" style=${props.tint ?? nothing} data-glide=${`bot:${props.key}`}>
       <button
         class="bot-contact-open"
         type="button"
-        aria-label=${`Open ${bot.name}, ${BOT_STATE_LABELS[contact.presence]}`}
-        aria-current=${active ? "page" : nothing}
-        @click=${() => void openBot(bot)}
+        aria-label=${`Open ${props.name}, ${props.status}`}
+        aria-current=${props.active ? "page" : nothing}
+        @click=${props.open}
       >
-        ${railAvatar(bot, AVATAR_SIZE, contact.presence)}
+        ${props.avatar}
         <span class="bot-contact-text">
           <span class="bot-contact-top">
             <span class="bot-contact-name" dir="auto"
-              >${bot.name}${
-                bot.key === PERSONAL_BOT
+              >${props.name}${
+                props.key === PERSONAL_BOT
                   ? html`<span class="bot-contact-private" aria-label="Private to you" ${tip("Private to you")}
                       >${icon(Lock, 11)}</span
                     >`
                   : nothing
               }</span
             >
-            <time class="bot-contact-when">${contact.at ? whenLabel(contact.at) : nothing}</time>
+            <time class="bot-contact-when">${props.at ? whenLabel(props.at) : nothing}</time>
           </span>
-          <span class="bot-contact-preview" dir="auto">${previewTpl(contact)}</span>
+          <span class="bot-contact-preview" dir="auto">${props.preview}</span>
         </span>
       </button>
-      ${
-        persona
-          ? html`<div class="session-menu bot-contact-menu ${menuOpen ? "menu-open" : ""}">
-              <button
-                class="session-menu-btn"
-                data-menu-id=${menuKey}
-                type="button"
-                aria-label=${`Options for ${bot.name}`}
-                aria-haspopup="menu"
-                aria-expanded=${menuOpen ? "true" : "false"}
-                ${tip("Bot options")}
-                @click=${(e: Event) => toggleSessionMenu(e, menuKey)}
-              >
-                ${icon(EllipsisVertical, 15)}
-              </button>
-              ${menuOpen ? personaMenuPopover(persona.id) : nothing}
-            </div>`
-          : nothing
-      }
+      ${props.menu ?? nothing}
     </div>
   `;
+}
+
+function contactRow(contact: Contact, active: boolean): TemplateResult {
+  const { bot } = contact;
+  const persona = bot.persona;
+  const menuKey = `bot:${bot.key}`;
+  const menuOpen = sessionsState.openMenuId === menuKey;
+  return botContactRow({
+    key: bot.key,
+    name: bot.name,
+    status: BOT_STATE_LABELS[contact.presence],
+    active,
+    avatar: railAvatar(bot, AVATAR_SIZE, contact.presence),
+    preview: previewTpl(contact),
+    at: contact.at,
+    tint: persona ? botTintStyle(persona) : undefined,
+    menuOpen,
+    unread: contact.unread,
+    open: () => void openBot(bot),
+    menu: persona
+      ? html`<div class="session-menu bot-contact-menu ${menuOpen ? "menu-open" : ""}">
+          <button
+            class="session-menu-btn"
+            data-menu-id=${menuKey}
+            type="button"
+            aria-label=${`Options for ${bot.name}`}
+            aria-haspopup="menu"
+            aria-expanded=${menuOpen ? "true" : "false"}
+            ${tip("Bot options")}
+            @click=${(e: Event) => toggleSessionMenu(e, menuKey)}
+          >
+            ${icon(EllipsisVertical, 15)}
+          </button>
+          ${menuOpen ? personaMenuPopover(persona.id) : nothing}
+        </div>`
+      : undefined,
+  });
 }
 
 function onSearch(event: Event): void {

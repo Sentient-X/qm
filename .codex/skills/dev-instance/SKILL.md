@@ -225,3 +225,54 @@ minute or two — open its DM deterministically via `conversations.open` (bot to
 id) and navigate to `app.slack.com/client/<team-id>/<D-channel-id>`. And the browser's Slack
 login drops easily during long automated sessions; re-authenticating is a Google SSO you have
 to complete yourself.
+
+## SX web deployment
+
+For the SX deployment run only the web client and its portal. SX owns the
+roster, messages, approvals, budgets and scheduler. Starting the standalone
+development stack creates an unrelated workspace.
+
+Use a Node version supported by the portal and installed dependencies from
+the repository lockfiles. Build from a clean checkout and run the focused tests.
+
+```bash
+set -euo pipefail
+node --test plugins/portal/test/sx-server.test.ts
+(cd plugins/portal && npm run typecheck)
+(cd plugins/web-ui && npm run typecheck && npm run build && node --test --test-global-setup=test/vite-server.ts test/sx-shell.test.ts)
+```
+
+Set PUBLIC_WEB_URL to the exact HTTPS origin and SX_OWNER_ID to the permitted
+SX user UUID. Run `node plugins/portal/src/sx-server.ts` in the isolated
+service container. Bind container port 8000 to loopback only and retain the
+HTTPS host through the private reverse proxy. The portal uses the current
+user's expiring device authorization. A restart drops in-memory sessions. Sign
+out before a planned restart to revoke the credential immediately.
+
+| Observation | Cause | Action |
+| --- | --- | --- |
+| A new workspace contains no agents | Standalone QM reads its own store | Check the running entrypoint and the Sign in with SX action. Keep standalone core and database off. |
+| The portal returns 403 on loopback | Host differs from PUBLIC_WEB_URL | Preserve the HTTPS hostname and test through the real origin. Cross-origin writes must still return 403. |
+| Device poll returns 202 | SX awaits the user | Approve only the displayed code for the expected host. Never log device codes or credentials. |
+| An assignment has no transcript | Work may exist before a conversation starts | Compare GetAgentSession workObservation and delegatedWork with the message page and ListAgentInputs. |
+| A send loses its response | The server may already have saved the input | Check the receipt, then reuse the same request key for the unchanged payload. |
+
+In the December 22 check, the production reads rendered six bots in the home
+project. A selected bot showed three questions and 33 board cards. These are
+separate from delivery failures. Test both an existing conversation and an
+empty assignment. Stop on any mismatch in project or agent. To qualify a live
+write, use one authorized instruction, match the receipt and result in SX,
+then sign out. A successful sign-in page or a queued receipt alone cannot
+establish a reply.
+
+A scheduled report can be hard to find among identical “Scheduled check” titles.
+Check that `AgentSession.start` identifies a schedule and the row has an answer
+before showing the reply preview. Confirm inbox delivery separately through
+`ListAgentSessions` with only the inbox scope, `onlyScheduledReports` and a limit
+of at most 50. The 30-second roster poll previously left Sessions and Requests
+stale. Run the focused shell test above with installed dependencies and stop
+if a tab change admits a stale response, drops older pages or resets a draft.
+
+### SX credential handoff
+
+Run `node --test plugins/portal/test/sx-server.test.ts` before releasing the portal. A local timeout after token issuance originally produced zero revocations. Treat the issued key as pending until SX confirms the owner and expiry. Revoke it on failed validation, including malformed identity data, and only create a session for the verified owner. The two loopback tests cover these failures, sign-out and replay. Stop on failed revocation and check the credential with the identity owner before trying another login. Never record device codes or keys.

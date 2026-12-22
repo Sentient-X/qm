@@ -1,0 +1,102 @@
+.sx-chat .inbox-chat-msg {
+  font-size: var(--chat-font-size);
+}
+.sx-chat .inbox-chat-text {
+  max-height: 42vh;
+  overflow: auto;
+}
+.sx-chat .composer-toolbar {
+  justify-content: flex-end;
+}
+.sx-chat .sx-feedback,
+.sx-chat .sx-attention {
+  width: min(var(--content-w), calc(100% - 32px));
+  margin-inline: auto;
+  max-height: 22vh;
+  overflow: auto;
+}
+.sx-chat .sx-feedback:not(:empty) {
+  padding-bottom: 8px;
+}
+.sx-chat .sx-tool,
+.sx-chat .sx-activity {
+  color: var(--muted-foreground);
+  font-size: var(--font-13);
+  margin-block: 5px;
+  overflow-wrap: anywhere;
+}
+.sx-chat .sx-tool > summary {
+  cursor: pointer;
+}
+.sx-chat .sx-tool > summary .icon {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline: 3px;
+}
+.sx-chat .sx-tool[data-failed] {
+  color: var(--destructive);
+}
+.sx-chat .sx-tool pre {
+  max-height: 42vh;
+  overflow: auto;
+  background: var(--secondary);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  white-space: pre-wrap;
+}
+.sx-chat .sx-ask {
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-13);
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.sx-ask summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.sx-ask:not([open]) summary {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sx-ask fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: none;
+}
+.sx-ask label {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.sx-ask textarea {
+  width: 100%;
+  font: inherit;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  padding: 8px;
+}
+.sx-ask button {
+  justify-self: end;
+}
+
+.sx-chat .sx-work {
+  width: min(100%, 48ch);
+  text-align: left;
+  font-size: var(--font-14);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sx-work p {
+  font-size: var(--chat-font-size);
+  color: var(--foreground);
+  white-space: pre-wrap;
+  margin-block: 8px 12px;
+}

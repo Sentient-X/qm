@@ -106,5 +106,9 @@ document.addEventListener(
   { passive: true },
 );
 
-registerChatSearchHotkey();
-void bootSafely();
+if (document.querySelector('meta[name="sx-backend"][content="enabled"]')) {
+  void import("./sx-shell").then(({ bootSx }) => bootSx());
+} else {
+  registerChatSearchHotkey();
+  void bootSafely();
+}
