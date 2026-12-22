@@ -10,7 +10,7 @@ import {
   setGenericChatTyping,
   type GenericChatMessages,
 } from "./messages.ts";
-import type { GenericChatRef } from "./protocol.ts";
+import { RAVEN, type GenericChatRef } from "./protocol.ts";
 import { setGenericChatReaction } from "./reactions.ts";
 
 const TYPING_REPEAT_MS = 4_000;
@@ -20,11 +20,13 @@ export type GenericChatTransportDeps = GenericChatMessages & GenericChatUploads;
 export function createGenericChatTransport(
   deps: GenericChatTransportDeps,
   at: { where: GenericChatRef; authorId: string; trigger: string },
+  targets?: ReadonlySet<string>,
 ): SurfaceTransport {
   const { where } = at;
+  const activity = deps.client.surface === RAVEN ? randomUUID() : undefined;
   let typing: ReturnType<typeof setInterval> | undefined;
   const sendTyping = (on: boolean): Promise<void> =>
-    setGenericChatTyping(deps.client, where, on).catch(swallowAs("generic-chat: typing", undefined));
+    setGenericChatTyping(deps.client, where, on, activity).catch(swallowAs("generic-chat: typing", undefined));
 
   return {
     async post(text, opts = {}) {
@@ -48,9 +50,12 @@ export function createGenericChatTransport(
     remove: (ref) => deleteGenericChatMessage(deps, where, ref),
     react: (ref, name, on) => setGenericChatReaction(deps.client, where, ref, name, on),
     async applyReactions(reactions) {
-      for (const { names } of withinReactionBudget(reactions.filter((r) => !r.target && !r.targetId))) {
+      for (const { names, target } of withinReactionBudget(
+        reactions.filter((r) => !r.targetId && (!r.target || targets?.has(r.target))),
+      )) {
+        const ref = target ?? at.trigger;
         for (const name of names) {
-          await setGenericChatReaction(deps.client, where, at.trigger, name, true).catch((e: unknown) =>
+          await setGenericChatReaction(deps.client, where, ref, name, true).catch((e: unknown) =>
             console.error(`[generic-chat] couldn't add reaction ${name} in chat ${where.chat}: ${errMessage(e)}`),
           );
         }

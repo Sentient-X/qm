@@ -23,6 +23,13 @@ const emailOrDomain = z
 export const tenantSettingsSchema = z
   .object({
     discord: discordSettingsSchema,
+    raven: z
+      .object({
+        site: z.url().refine((value) => value.startsWith("https://") && new URL(value).origin === value),
+        token: z.string().regex(/^[^:\s]+:[^:\s]+$/),
+        signingSecret: z.string().min(32),
+      })
+      .strict(),
     ando: z
       .object({
         workspaceId: text,
@@ -60,11 +67,12 @@ export const TENANT_SETTING_KEYS = Object.keys(tenantSettingsSchema.shape) as (k
 
 export const TENANT_SETTINGS_REFRESH_MS = 30_000;
 
-const loaded = perTenant<{ settings?: TenantSettings }>(() => ({}));
+const loaded = perTenant<{ settings?: TenantSettings; id?: string }>(() => ({}));
 
 export async function loadTenantSettings(db: Pick<PgPool, "q">): Promise<void> {
-  const rows = await db.q(`SELECT settings FROM tenants WHERE id = qm_bound_tenant()`);
+  const rows = await db.q(`SELECT id, settings FROM tenants WHERE id = qm_bound_tenant()`);
   loaded().settings = tenantSettingsSchema.parse(rows[0]?.settings ?? {});
+  loaded().id = String(rows[0]?.id ?? "");
 }
 
 export function tenantAppHandle(): string | undefined {
@@ -81,7 +89,8 @@ export function noteTenantAppHandle(handle: string): void {
   state.settings = { ...state.settings, handle };
 }
 
-export function tenantSettings(): TenantSettings {
+export function tenantSettings(expectedId?: string): TenantSettings {
+  if (expectedId !== undefined && expectedId !== loaded().id) return {};
   return loaded().settings ?? {};
 }
 

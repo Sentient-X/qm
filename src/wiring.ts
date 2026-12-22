@@ -454,6 +454,7 @@ import { createGenericChatInbound, signedGenericChatHandler } from "./surfaces/g
 import { GENERIC_CHAT_CLAIM_MS, createGenericChatClient } from "./surfaces/generic-chat/client.ts";
 import { DISCORD_HOST, createDiscordClient } from "./surfaces/discord/client.ts";
 import { createDiscordIntegration } from "./surfaces/discord/integration.ts";
+import { RAVEN_HOST, createRavenClient, ravenInbound } from "./surfaces/raven/client.ts";
 import { ANDO_HOST, createAndoClient } from "./surfaces/ando/client.ts";
 import { createAndoInbound } from "./surfaces/ando/inbound.ts";
 import { TEAMS_HOST, createTeamsClient } from "./surfaces/teams/client.ts";
@@ -535,6 +536,7 @@ export interface Core extends ReturnType<typeof coreSettings>, AppDeps {
   loops: LoopServiceDeps;
   webhookReceiver: WebhookReceiver;
   genericChatEvents?: ReturnType<typeof signedGenericChatHandler>;
+  ravenEvents: ReturnType<typeof ravenInbound>;
   andoEvents: ReturnType<typeof createAndoInbound>["handle"];
   teamsActivities: ReturnType<typeof createTeamsInbound>["handle"];
   baseModelDefault: string;
@@ -2156,7 +2158,7 @@ export function buildApp(
     artifactMap<WebhookHistory>("webhook_history"),
   );
   const chatCardRoutes: Record<string, (request: TurnRequest) => Destination | undefined> = Object.fromEntries(
-    [{ surface: GENERIC_CHAT }, DISCORD_HOST, ANDO_HOST, TEAMS_HOST].map((host) => [
+    [{ surface: GENERIC_CHAT }, DISCORD_HOST, ANDO_HOST, RAVEN_HOST, TEAMS_HOST].map((host) => [
       host.surface,
       (request: TurnRequest) => genericChatApprovalCardRoute(host, request),
     ]),
@@ -2314,6 +2316,14 @@ export function buildApp(
         nativeFiles: DISCORD_HOST.nativeFiles,
         groupsAreExternal: DISCORD_HOST.groupsAreExternal,
         mentionSyntax: DISCORD_HOST.mentionSyntax,
+        deliveries,
+        surfaceCache: cachedMessages,
+      }),
+      createGenericChatSurface({
+        kind: RAVEN_HOST.surface,
+        label: RAVEN_HOST.label,
+        nativeFiles: RAVEN_HOST.nativeFiles,
+        liveReplies: true,
         deliveries,
         surfaceCache: cachedMessages,
       }),
@@ -2808,6 +2818,7 @@ export function buildApp(
     chatRuntime(createGenericChatClient(config.genericChat), (account) =>
       sessions.tenantLookup.externalOrgTenant(config.genericChat!.issuer, account),
     );
+  const raven = chatRuntime(createRavenClient(), async (account) => account);
   const andoChat = createAndoClient();
   const ando = chatRuntime(andoChat, (account) => sessions.tenantLookup.tenantFor("ando_workspace", account));
   const andoInbound = createAndoInbound({ client: andoChat, app, dispatch: ando.inbound.dispatch });
@@ -3342,6 +3353,7 @@ export function buildApp(
       webTranscriptSweeper.start();
       heldPushSweeper?.start();
       partner?.relay.start();
+      raven.relay.start();
       ando.relay.start();
       teamsRuntime.relay.start();
       discord.start();
@@ -3388,6 +3400,7 @@ export function buildApp(
       webTranscriptSweeper.stop(),
       heldPushSweeper?.stop(),
       partner?.relay.stop(),
+      raven.relay.stop(),
       ando.relay.stop(),
       teamsRuntime.relay.stop(),
       discord.stop(),
@@ -3503,6 +3516,7 @@ export function buildApp(
       ? { genericChatEvents: signedGenericChatHandler(config.genericChat.secret, partner.inbound.dispatch) }
       : {}),
     discordTenantAdmin: discord.admin,
+    ravenEvents: ravenInbound(sessions.tenantLookup.exists, raven.inbound.dispatch),
     andoEvents: andoInbound.handle,
     teamsActivities: teamsInbound.handle,
     loopIngress,

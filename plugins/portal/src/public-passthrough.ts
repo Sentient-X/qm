@@ -33,6 +33,9 @@ export function matchPublicPassthrough(method: string, pathname: string): Public
   ) {
     return { headers: MANAGED_SLACK_HEADERS, forwardSearch: false };
   }
+  if (pathname === "/v1/surfaces/raven/events" && method === "POST") {
+    return { headers: [...GENERIC_CHAT_HEADERS, "x-agent-app-account"], forwardSearch: false };
+  }
   if (pathname === "/v1/surfaces/generic-chat/events" && method === "POST") {
     return { headers: GENERIC_CHAT_HEADERS, forwardSearch: false };
   }

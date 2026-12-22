@@ -27,6 +27,7 @@ export interface SurfaceContextQuery {
   fileIds?: string[];
   openGroup?: { participants: string[] };
   syncDirectory?: boolean;
+  chatTarget?: { channel?: string; recipient?: string; participants?: string[]; create?: boolean };
 }
 
 export interface SurfaceContextResult {
@@ -39,6 +40,7 @@ export interface SurfaceContextResult {
   attachments?: IncomingAttachment[];
   issues?: string[];
   group?: { groupId: string };
+  chatAddress?: { target: string; recipient?: string };
 }
 
 export interface SurfaceContextRequest {

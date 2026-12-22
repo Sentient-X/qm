@@ -42,6 +42,7 @@ export function createGenericChatSurface(deps: {
   label?: string;
   mark?: string;
   nativeFiles?: true;
+  liveReplies?: true;
   noFiles?: true;
   groupsAreExternal?: true;
   mentionSyntax?: string;
@@ -55,7 +56,7 @@ export function createGenericChatSurface(deps: {
     ...(deps.url ? { url: deps.url } : {}),
     capabilities: {
       mirrored: true,
-      liveReplies: false,
+      liveReplies: deps.liveReplies === true,
       nativeActor: true,
       externalParticipants: false,
       textOnly: deps.nativeFiles !== true,

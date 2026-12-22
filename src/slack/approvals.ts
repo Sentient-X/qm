@@ -24,7 +24,7 @@ import {
   uploadFailureNote,
   withOrigin,
 } from "./lib.ts";
-import { alwaysCovers, approvalReviewNotice, approvalReviewView, parseApprovalReviewAt } from "./approval-cards.ts";
+import { approvalReviewNotice, approvalReviewView, parseApprovalReviewAt } from "./approval-cards.ts";
 import {
   APPROVAL_ACTION_IDS,
   APPROVAL_REQUESTER_ONLY,
@@ -34,6 +34,7 @@ import {
   type PendingApproval,
   approvalDecision,
   approvalsShown,
+  alwaysCovers,
   parseApprovalCardValue,
 } from "../surfaces/approval-cards.ts";
 import { stripAckPrefix } from "../core/orchestrator/turn-helpers.ts";

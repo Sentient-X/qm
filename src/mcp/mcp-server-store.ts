@@ -36,6 +36,7 @@ export interface McpServer {
   instructions?: string;
   approval?: McpApprovalPolicy;
   catalog?: boolean;
+  personalOnly?: true;
   attestActor?: boolean;
   attestAudience?: AttestAudience;
   apps?: McpServerApp[];

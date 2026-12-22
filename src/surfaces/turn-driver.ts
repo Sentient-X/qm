@@ -53,6 +53,7 @@ export interface SurfaceTurn {
   ackEmoji: { candidates(): readonly string[]; pick(): Promise<string | undefined> };
   taskAck?: { move(runId: string, first: boolean): Promise<void>; finish(runId: string): Promise<void> };
   handOff?(runId: string, reply: string): Promise<boolean>;
+  activityWhileQueued?: boolean;
   onAccepted?(): void;
   onRejected?(reason: string): void;
 }
@@ -155,6 +156,8 @@ export async function runSurfaceTurn(
             }),
         onQueued: async (runId) => {
           queuedRunId = runId;
+          if (turn.activityWhileQueued && !unprompted && !turn.synthetic)
+            void transport.typing(true, { runId }).catch(swallowAs(`${label}: working`, undefined));
           accepted = true;
           turn.onAccepted?.();
           await turn.taskAck?.move(runId, true);

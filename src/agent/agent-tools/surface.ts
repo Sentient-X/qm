@@ -71,8 +71,10 @@ export function surfaceTool(kit: ToolKit) {
       participants: Type.Optional(
         Type.Array(Type.String(), {
           description:
-            "reach: send to the group DM whose other members are exactly these (a group DM has no name; it's opened if it doesn't exist yet, so never ask someone to create one)." +
-            (textOnly ? "" : " react/edit/delete: the group DM the target message is in."),
+            surfaceName === "raven"
+              ? "Reach these teammates together in an exact-member private Raven channel. Sending can create the channel in a shared workspace."
+              : "reach: send to the group DM whose other members are exactly these (a group DM has no name; it's opened if it doesn't exist yet, so never ask someone to create one)." +
+                (textOnly ? "" : " react/edit/delete: the group DM the target message is in."),
         }),
       ),
       ts: Type.Optional(
@@ -106,15 +108,17 @@ export function surfaceTool(kit: ToolKit) {
       ),
       query: Type.Optional(Type.String({ description: "search: words to look for in this place's messages." })),
       source: Type.Optional(
-        Type.Union([Type.Literal("mirror"), Type.Literal("slack")], {
+        Type.Union([Type.Literal("mirror"), Type.Literal(surfaceName === "raven" ? "raven" : "slack")], {
           description:
-            "search: where to search — `mirror` (default) searches the local copy of recent messages: only channels I'm in, " +
-            "and only back to each channel's coverage date, so it can miss both very recent and older messages. " +
-            "`slack` runs Slack's own full-history search as the asking person, via their connected Slack login — it sees " +
-            "exactly what they can see, including their own DMs and private channels (never anyone else's). Retry with " +
-            "`slack` when the mirror and this conversation's own history both come up empty; reading the conversation needs no personal login. " +
-            "A message neither lens can see may still exist — say what you couldn't search, don't declare it nonexistent. " +
-            "In a channel or group, hits from the asker's DMs or private channels are for their eyes: don't quote that content to the room — acknowledge you found it and take it to their DM.",
+            surfaceName === "raven"
+              ? "Search this conversation directly by default. Use raven for channels QM and everyone here can access. Use mirror for stored events only."
+              : "search: where to search — `mirror` (default) searches the local copy of recent messages: only channels I'm in, " +
+                "and only back to each channel's coverage date, so it can miss both very recent and older messages. " +
+                "`slack` runs Slack's own full-history search as the asking person, via their connected Slack login — it sees " +
+                "exactly what they can see, including their own DMs and private channels (never anyone else's). Retry with " +
+                "`slack` when the mirror and this conversation's own history both come up empty; reading the conversation needs no personal login. " +
+                "A message neither lens can see may still exist — say what you couldn't search, don't declare it nonexistent. " +
+                "In a channel or group, hits from the asker's DMs or private channels are for their eyes: don't quote that content to the room — acknowledge you found it and take it to their DM.",
         }),
       ),
       since: Type.Optional(
@@ -384,6 +388,8 @@ export function surfaceTool(kit: ToolKit) {
                     `- ${[h.author, h.when].filter(Boolean).join(" · ")}${h.ref ? ` [${h.ref}]` : ""}: ${h.snippet}`,
                 )
                 .join("\n") + coverage;
+          } else if (surfaceName === "raven") {
+            body = "[No matching Raven messages in the accessible conversations searched.]";
           } else if (r.source === "slack") {
             body = `[no matches in Slack's full history as far as the asking person can see — a message in someone else's DMs or private channels stays invisible; ask them to forward it]`;
           } else if (r.coverageSince) {

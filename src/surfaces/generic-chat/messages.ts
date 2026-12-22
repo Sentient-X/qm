@@ -75,6 +75,7 @@ export async function postGenericChatMessage(
     fileIds?: readonly string[];
     files?: readonly GenericChatNativeFile[];
     actions?: readonly SurfaceAction[];
+    review?: { details: string; expiresAt: number };
     recipientUserId?: string;
   },
 ): Promise<string | undefined> {
@@ -86,6 +87,7 @@ export async function postGenericChatMessage(
     ...(message.files?.length ? { files: message.files } : {}),
     ...(message.fileIds?.length ? { file_ids: message.fileIds } : {}),
     ...(message.actions?.length ? { actions: message.actions.map(genericChatAction) } : {}),
+    ...(message.review ? { review: message.review } : {}),
     ...(message.recipientUserId ? { recipient_user_id: message.recipientUserId } : {}),
   });
   if (typeof parsed.message_id !== "string" && typeof parsed.message_id !== "number") return undefined;
@@ -116,6 +118,7 @@ export async function editGenericChatMessage(
   ref: string,
   text: string,
   actions?: readonly SurfaceAction[],
+  review?: { details: string; expiresAt: number },
 ): Promise<void> {
   const messageId = genericChatMessageId(ref);
   await deps.client.update(where.account, {
@@ -124,6 +127,7 @@ export async function editGenericChatMessage(
     ...(where.thread ? { thread_id: where.thread } : {}),
     body: text,
     ...(actions ? { actions: actions.map(genericChatAction) } : {}),
+    ...(review ? { review } : {}),
   });
   await recordChange(deps, where, messageId, { text, editedAt: (deps.now ?? Date.now)() });
 }
@@ -146,10 +150,12 @@ export async function setGenericChatTyping(
   client: GenericChatClient,
   where: Pick<GenericChatRef, "account" | "chat" | "thread">,
   on: boolean,
+  activity?: string,
 ): Promise<void> {
   await client.typing(where.account, {
     chat_id: where.chat,
     ...(where.thread ? { thread_id: where.thread } : {}),
     typing: on,
+    ...(activity ? { activity } : {}),
   });
 }

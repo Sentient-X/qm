@@ -16,6 +16,7 @@ import {
   type CardButton,
   type PendingApproval,
   type ToolCallView,
+  alwaysCovers,
   approvalCardValue,
   replayableTurn,
   argText,
@@ -254,17 +255,6 @@ function facts({ p, view, name, read }: ShownCall): string {
   if (view) return escapeSlackText(name);
   if (p.kind === "input") return flaggedAs(p);
   return `${read ? `${escapeSlackText(read)}\n` : ""}${inlineCode(escapeSlackText(commandOnCard(name)))} · ${flaggedAs(p)}`;
-}
-
-export function alwaysCovers(calls: readonly ShownApproval[]): { covers: string; caution?: string } | null {
-  const [first] = calls;
-  const covers = first?.grantCovers;
-  if (!covers) return null;
-  const caution = first.grantCaution;
-  const alike = calls.every(
-    (p) => p.grantCovers === covers && p.grantCaution === caution && p.grantModes?.always !== false,
-  );
-  return alike ? { covers, ...(caution ? { caution } : {}) } : null;
 }
 
 function controls(cardId: string, calls: readonly ShownCall[], whole: boolean, always: boolean): Block {

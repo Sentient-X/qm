@@ -63,6 +63,19 @@ export function parseApprovalCardValue(value: string): { cardId: string; shown?:
   return shown === undefined ? { cardId } : { cardId, shown };
 }
 
+export function alwaysCovers(
+  calls: readonly Pick<PendingApproval, "grantModes" | "grantCovers" | "grantCaution">[],
+): { covers: string; caution?: string } | null {
+  const [first] = calls;
+  const covers = first?.grantCovers;
+  if (!covers) return null;
+  const caution = first.grantCaution;
+  const alike = calls.every(
+    (p) => p.grantCovers === covers && p.grantCaution === caution && p.grantModes?.always !== false,
+  );
+  return alike ? { covers, ...(caution ? { caution } : {}) } : null;
+}
+
 export function grantCoverageNote(
   p: Pick<PendingApproval, "grantModes" | "grantCovers" | "grantCaution">,
   code: (text: string) => string,

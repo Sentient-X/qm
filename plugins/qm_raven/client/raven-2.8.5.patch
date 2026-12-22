@@ -1,0 +1,386 @@
+diff --git a/apps/mobile/components/features/chat-stream/BaseMessageItem.tsx b/apps/mobile/components/features/chat-stream/BaseMessageItem.tsx
+index c5f0bd8..93df9d5 100644
+--- a/apps/mobile/components/features/chat-stream/BaseMessageItem.tsx
++++ b/apps/mobile/components/features/chat-stream/BaseMessageItem.tsx
+@@ -1 +1,2 @@
++import { QMReview } from './QMReview'
+ import clsx from 'clsx';
+@@ -58,3 +59,3 @@ export const BaseMessageItem = ({ message }: { message: Message }) => {
+                 {message.message_type === 'File' && <FileMessageView message={message} />}
+-                {message.message_type === 'Poll' && <PollMessageBlock message={message} />}
++                {!!message.qm_review && <QMReview key={message.name} id={message.name} />}{message.message_type === 'Poll' && <PollMessageBlock message={message} />}
+ 
+diff --git a/apps/mobile/components/features/chat-stream/MessageItem.tsx b/apps/mobile/components/features/chat-stream/MessageItem.tsx
+index cfabc45..09f45ac 100644
+--- a/apps/mobile/components/features/chat-stream/MessageItem.tsx
++++ b/apps/mobile/components/features/chat-stream/MessageItem.tsx
+@@ -1 +1,2 @@
++import { QMReview } from './QMReview'
+ import { Pressable, View } from 'react-native'
+@@ -144,3 +145,3 @@ const MessageItem = memo(({ message }: Props) => {
+                             {message.message_type === 'File' && <FileMessageRenderer message={message} doubleTapGesture={doubleTapGesture} />}
+-                            {message.message_type === 'Poll' && <PollMessageBlock message={message} />}
++                            {!!message.qm_review && <QMReview key={message.name} id={message.name} />}{message.message_type === 'Poll' && <PollMessageBlock message={message} />}
+ 
+diff --git a/apps/mobile/components/features/chat-stream/QMReview.tsx b/apps/mobile/components/features/chat-stream/QMReview.tsx
+new file mode 100644
+index 0000000..8e4778b
+--- /dev/null
++++ b/apps/mobile/components/features/chat-stream/QMReview.tsx
+@@ -0,0 +1,49 @@
++import { useState } from "react";
++import { Modal, SafeAreaView, ScrollView, View } from "react-native";
++import { Button } from "@components/nativewindui/Button";
++import { Text } from "@components/nativewindui/Text";
++import { useQMReview } from "@raven/lib/hooks/useQMReview";
++
++export function QMReview({ id }: { id: string }) {
++  const { card, decide, busy, failed } = useQMReview(id);
++  const [open, setOpen] = useState(false);
++  if (!card?.active) return null;
++  return (
++    <View className="gap-2 pt-2">
++      <Text numberOfLines={5} className="text-sm font-mono">
++        {card.details}
++      </Text>
++      <View className="flex-row flex-wrap gap-2">
++        {card.actions.map((a) => (
++          <Button
++            key={a.key}
++            disabled={busy}
++            size="md"
++            variant={a.style === "primary" ? "primary" : "tonal"}
++            onPress={() => void decide(a.key)}
++          >
++            <Text className={a.style === "danger" ? "text-red-600" : ""}>{a.label}</Text>
++          </Button>
++        ))}
++        <Button variant="plain" onPress={() => setOpen(true)}>
++          <Text>Review details</Text>
++        </Button>
++      </View>
++      {busy && <Text>Sending decision…</Text>}
++      {failed && <Text>Couldn’t confirm the decision. Refresh before retrying.</Text>}
++      <Modal visible={open} presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
++        <SafeAreaView className="flex-1 bg-background">
++          <ScrollView className="p-5">
++            <Text className="text-lg font-semibold">{card.summary}</Text>
++            <Text selectable className="my-4 font-mono text-sm">
++              {card.details}
++            </Text>
++          </ScrollView>
++          <Button className="m-4" onPress={() => setOpen(false)}>
++            <Text>Close</Text>
++          </Button>
++        </SafeAreaView>
++      </Modal>
++    </View>
++  );
++}
+diff --git a/apps/mobile/components/features/chat/ChatInput/TypingIndicator.tsx b/apps/mobile/components/features/chat/ChatInput/TypingIndicator.tsx
+index e1629a6..498e88e 100644
+--- a/apps/mobile/components/features/chat/ChatInput/TypingIndicator.tsx
++++ b/apps/mobile/components/features/chat/ChatInput/TypingIndicator.tsx
+@@ -1 +1,2 @@
++import { useQMActivity } from '@raven/lib/hooks/useQMActivity'
+ import useTypingIndicator from '@raven/lib/hooks/useTypingIndicator'
+@@ -26,3 +27,3 @@ const TypingIndicator = ({ channel }: Props) => {
+ 
+-    const typingString = useMemo(() => {
++    const humanTyping = useMemo(() => {
+ 
+@@ -133,2 +134,3 @@ const TypingIndicator = ({ channel }: Props) => {
+ 
++    const typingString = [humanTyping, useQMActivity(channel)].filter(Boolean).join(' · ')
+     if (typingString === '') return null
+diff --git a/frontend/src/components/feature/chat/ChatInput/TypingIndicator/TypingIndicator.tsx b/frontend/src/components/feature/chat/ChatInput/TypingIndicator/TypingIndicator.tsx
+index 664e3a4..b22428a 100644
+--- a/frontend/src/components/feature/chat/ChatInput/TypingIndicator/TypingIndicator.tsx
++++ b/frontend/src/components/feature/chat/ChatInput/TypingIndicator/TypingIndicator.tsx
+@@ -1 +1,2 @@
++import { useQMActivity } from '@raven/lib/hooks/useQMActivity'
+ import { useContext, useMemo } from 'react'
+@@ -19,3 +20,3 @@ const TypingIndicator = ({ channel }: Props) => {
+ 
+-    const typingString = useMemo(() => {
++    const humanTyping = useMemo(() => {
+ 
+@@ -36,2 +37,3 @@ const TypingIndicator = ({ channel }: Props) => {
+ 
++    const typingString = [humanTyping, useQMActivity(channel)].filter(Boolean).join(' · ')
+     if (typingString === '') return null
+diff --git a/frontend/src/components/feature/chat/ChatMessage/MessageItem.tsx b/frontend/src/components/feature/chat/ChatMessage/MessageItem.tsx
+index 70144a3..06cc154 100644
+--- a/frontend/src/components/feature/chat/ChatMessage/MessageItem.tsx
++++ b/frontend/src/components/feature/chat/ChatMessage/MessageItem.tsx
+@@ -1 +1,2 @@
++import { QMReview } from './QMReview'
+ import { Avatar, Badge, Box, BoxProps, Button, ContextMenu, Flex, HoverCard, IconButton, Link, Text, Theme } from '@radix-ui/themes'
+@@ -424,3 +425,3 @@ export const MessageContent = ({ message, user, forceHideLinkPreview = false, ..
+         {message.message_type === 'File' && <FileMessageBlock message={message} user={user} />}
+-        {message.message_type === 'Poll' && <PollMessageBlock message={message} user={user} />}
++        {!!message.qm_review && <QMReview key={message.name} id={message.name} />}{message.message_type === 'Poll' && <PollMessageBlock message={message} user={user} />}
+     </Box>
+diff --git a/frontend/src/components/feature/chat/ChatMessage/QMReview.tsx b/frontend/src/components/feature/chat/ChatMessage/QMReview.tsx
+new file mode 100644
+index 0000000..e9cb0e1
+--- /dev/null
++++ b/frontend/src/components/feature/chat/ChatMessage/QMReview.tsx
+@@ -0,0 +1,83 @@
++import { Button, Dialog, Flex, Text } from "@radix-ui/themes";
++import { useQMReview } from "@raven/lib/hooks/useQMReview";
++
++export function QMReview({ id }: { id: string }) {
++  const { card, decide, busy, failed } = useQMReview(id);
++  if (!card?.active) return null;
++  return (
++    <Flex direction="column" gap="2" onClick={(e) => e.stopPropagation()}>
++      <pre
++        style={{
++          maxHeight: "9rem",
++          overflow: "auto",
++          whiteSpace: "pre-wrap",
++          overflowWrap: "anywhere",
++          background: "var(--gray-3)",
++          borderRadius: 6,
++          padding: 10,
++          margin: 0,
++          fontSize: "var(--font-size-2)",
++        }}
++      >
++        {card.details}
++      </pre>
++      <Flex gap="2" wrap="wrap" align="center">
++        {card.actions.map((a) => (
++          <Button
++            key={a.key}
++            type="button"
++            size="2"
++            disabled={busy}
++            variant={a.style === "primary" ? "solid" : "soft"}
++            color={a.style === "danger" ? "red" : undefined}
++            onClick={() => void decide(a.key)}
++          >
++            {a.label}
++          </Button>
++        ))}
++        <Dialog.Root>
++          <Dialog.Trigger>
++            <Button variant="ghost" size="2">
++              Review details
++            </Button>
++          </Dialog.Trigger>
++          <Dialog.Content maxWidth="640px">
++            <Dialog.Title>Review request</Dialog.Title>
++            <Dialog.Description size="2" style={{ whiteSpace: "pre-wrap" }}>
++              {card.summary}
++            </Dialog.Description>
++            <pre
++              tabIndex={0}
++              style={{
++                maxHeight: "55vh",
++                overflow: "auto",
++                whiteSpace: "pre-wrap",
++                overflowWrap: "anywhere",
++                background: "var(--gray-3)",
++                padding: 16,
++                borderRadius: 8,
++              }}
++            >
++              {card.details}
++            </pre>
++            <Flex justify="end">
++              <Dialog.Close>
++                <Button variant="soft">Close</Button>
++              </Dialog.Close>
++            </Flex>
++          </Dialog.Content>
++        </Dialog.Root>
++      </Flex>
++      {busy && (
++        <Text role="status" size="2">
++          Sending decision…
++        </Text>
++      )}
++      {failed && (
++        <Text role="alert" color="red" size="2">
++          Couldn’t confirm the decision. Refresh before retrying.
++        </Text>
++      )}
++    </Flex>
++  );
++}
+diff --git a/frontend/tsconfig.json b/frontend/tsconfig.json
+index 65aef3c..e6c90e9 100644
+--- a/frontend/tsconfig.json
++++ b/frontend/tsconfig.json
+@@ -26,2 +26,5 @@
+     "paths": {
++      "@raven/lib/*": ["../packages/lib/*"],
++      "frappe-react-sdk": ["./node_modules/frappe-react-sdk"],
++      "react": ["./node_modules/@types/react"],
+       "@/*": [
+diff --git a/frontend/vite.config.ts b/frontend/vite.config.ts
+index d0e93f7..70df342 100644
+--- a/frontend/vite.config.ts
++++ b/frontend/vite.config.ts
+@@ -63,3 +63,5 @@ export default defineConfig(({ command, mode }) => {
+ 		resolve: {
++			dedupe: ["react", "frappe-react-sdk"],
+ 			alias: {
++				"@raven/lib": path.resolve(__dirname, "../packages/lib"),
+ 				"@": path.resolve(__dirname, "./src")
+diff --git a/packages/lib/hooks/useQMActivity.ts b/packages/lib/hooks/useQMActivity.ts
+new file mode 100644
+index 0000000..9020557
+--- /dev/null
++++ b/packages/lib/hooks/useQMActivity.ts
+@@ -0,0 +1,32 @@
++import { useFrappeEventListener } from "frappe-react-sdk";
++import { useEffect, useState } from "react";
++
++type Activity = { channel: string; id: string; active: boolean };
++
++export function useQMActivity(channel: string) {
++  const [jobs, setJobs] = useState<Record<string, number>>({});
++  useEffect(() => setJobs({}), [channel]);
++  useFrappeEventListener("qm_raven_activity", (event: Activity) => {
++    if (event.channel !== channel) return;
++    setJobs((previous) => {
++      const next = { ...previous };
++      if (event.active) next[event.id] = Date.now() + 12000;
++      else delete next[event.id];
++      return next;
++    });
++  });
++  const deadlines = Object.values(jobs);
++  const first = Math.min(...deadlines);
++  useEffect(() => {
++    if (!Number.isFinite(first)) return;
++    const timer = setTimeout(
++      () => {
++        setJobs((current) => Object.fromEntries(Object.entries(current).filter(([, until]) => until > Date.now())));
++      },
++      Math.max(0, first - Date.now()),
++    );
++    return () => clearTimeout(timer);
++  }, [first, jobs]);
++  if (!deadlines.length) return "";
++  return deadlines.length === 1 ? "Working…" : `Working on ${deadlines.length} requests…`;
++}
+diff --git a/packages/lib/hooks/useQMReview.ts b/packages/lib/hooks/useQMReview.ts
+new file mode 100644
+index 0000000..d12a6b0
+--- /dev/null
++++ b/packages/lib/hooks/useQMReview.ts
+@@ -0,0 +1,31 @@
++import { useFrappeGetCall, useFrappePostCall } from "frappe-react-sdk";
++import { useState } from "react";
++
++export type Decision = { key: string; label: string; style: string };
++type Review = { active: boolean; summary: string; details: string; actions: Decision[]; pending: boolean };
++
++export function useQMReview(message_id: string) {
++  const { data, error, mutate } = useFrappeGetCall<{ message: Review }>(
++    "qm_raven.approvals.review",
++    { message_id },
++    undefined,
++    { refreshInterval: (result) => (result?.message?.pending ? 2000 : 0), shouldRetryOnError: false },
++  );
++  const { call, loading } = useFrappePostCall("qm_raven.approvals.decide");
++  const [failed, setFailed] = useState(false);
++  const card = data?.message;
++  const busy = loading || card?.pending;
++  const decide = async (key: string) => {
++    if (busy) return;
++    setFailed(false);
++    try {
++      await call({ message_id, key });
++    } catch (cause) {
++      console.error("Raven approval failed", cause);
++      setFailed(true);
++    } finally {
++      await mutate();
++    }
++  };
++  return { card, decide, busy, failed: failed || Boolean(error) };
++}
+diff --git a/packages/types/common/Message.ts b/packages/types/common/Message.ts
+index cfc78c1..5dc0649 100644
+--- a/packages/types/common/Message.ts
++++ b/packages/types/common/Message.ts
+@@ -3,2 +3,3 @@ export type Message = FileMessage | TextMessage | ImageMessage | PollMessage | S
+ export interface BaseMessage {
++    qm_review?: boolean | 0 | 1,
+     name: string,
+diff --git a/raven/api/chat_stream.py b/raven/api/chat_stream.py
+index 14c4424..a83acea 100644
+--- a/raven/api/chat_stream.py
++++ b/raven/api/chat_stream.py
+@@ -6,3 +6,3 @@ from frappe.query_builder import Order
+ 
+-from raven.utils import track_channel_visit
++from raven.utils import has_qm_review, track_channel_visit
+ 
+@@ -38,2 +38,3 @@ def get_messages(channel_id: str, limit: int = 20, base_message: str | None = No
+ 			message.message_reactions,
++			message.json,
+ 			message.is_reply,
+@@ -64,2 +65,4 @@ def get_messages(channel_id: str, limit: int = 20, base_message: str | None = No
+ 	)
++	for row in messages:
++		row.qm_review = has_qm_review(row.pop("json", None))
+ 
+@@ -146,2 +149,3 @@ def fetch_older_messages(
+ 			message.message_reactions,
++			message.json,
+ 			message.is_reply,
+@@ -176,2 +180,4 @@ def fetch_older_messages(
+ 	)
++	for row in messages:
++		row.qm_review = has_qm_review(row.pop("json", None))
+ 
+@@ -258,2 +264,3 @@ def fetch_newer_messages(
+ 			message.message_reactions,
++			message.json,
+ 			message.is_reply,
+@@ -285,2 +292,4 @@ def fetch_newer_messages(
+ 	)
++	for row in messages:
++		row.qm_review = has_qm_review(row.pop("json", None))
+ 
+diff --git a/raven/raven_messaging/doctype/raven_message/raven_message.py b/raven/raven_messaging/doctype/raven_message/raven_message.py
+index 0403b28..40e11f5 100644
+--- a/raven/raven_messaging/doctype/raven_message/raven_message.py
++++ b/raven/raven_messaging/doctype/raven_message/raven_message.py
+@@ -14,2 +14,3 @@ from raven.ai.ai import handle_ai_thread_message, handle_bot_dm
+ from raven.api.raven_channel import get_peer_user
++from raven.utils import has_qm_review
+ from raven.notification import (
+@@ -600,2 +601,3 @@ class RavenMessage(Document):
+ 						"message_reactions": self.message_reactions,
++						"qm_review": has_qm_review(self.json),
+ 						"is_bot_message": self.is_bot_message,
+@@ -648,2 +650,3 @@ class RavenMessage(Document):
+ 						"message_reactions": self.message_reactions,
++						"qm_review": has_qm_review(self.json),
+ 						"thumbnail_width": self.thumbnail_width,
+diff --git a/raven/utils.py b/raven/utils.py
+index e52fb0a..8ba5210 100644
+--- a/raven/utils.py
++++ b/raven/utils.py
+@@ -225 +225,6 @@ def clear_thread_reply_count_cache(thread_id: str):
+ 	frappe.cache().hdel("raven:thread_reply_count", thread_id)
++
++
++def has_qm_review(value):
++	data = frappe.parse_json(value) if value else None
++	return isinstance(data, dict) and bool(data.get("qm_review"))
+diff --git a/types/Messaging/Message.ts b/types/Messaging/Message.ts
+index 7d116ca..d59b95c 100644
+--- a/types/Messaging/Message.ts
++++ b/types/Messaging/Message.ts
+@@ -3,2 +3,3 @@ export type Message = FileMessage | TextMessage | ImageMessage | PollMessage | S
+ export interface BaseMessage {
++    qm_review?: boolean | 0 | 1,
+     name: string,
