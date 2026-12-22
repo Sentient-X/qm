@@ -563,12 +563,23 @@ onNotificationStateChange(() => {
 
 export function mountShell(): void {
   setMeetingsPageOpener(() => switchView("meetings"));
-  applySavedSidebarWidth();
   const impersonatedBy = appState.me?.impersonatedBy ?? null;
   let banner: TemplateResult | typeof nothing;
   if (impersonatedBy) banner = impersonationBanner(impersonatedBy);
   else if (authMode === "dev") banner = devBanner(appState.me?.user ?? "");
   else banner = notificationPrompt();
+  const frame = mountShellFrame(banner);
+  appState.topEl = frame.top;
+  appState.listEl = frame.list;
+  appState.botRailEl = frame.botRail;
+  appState.botDetailsEl = frame.botDetails;
+  footerEl = frame.footer;
+  renderSidebarFooter();
+  renderSidebarTop();
+}
+
+export function mountShellFrame(banner: TemplateResult | typeof nothing = nothing) {
+  applySavedSidebarWidth();
   render(
     html`
       ${banner}
@@ -624,16 +635,19 @@ export function mountShell(): void {
     `,
     appEl as HTMLElement,
   );
-  appState.topEl = (appEl as HTMLElement).querySelector("#sidebar-top");
-  appState.listEl = (appEl as HTMLElement).querySelector("#sidebar-body");
-  appState.mainEl = (appEl as HTMLElement).querySelector("#main");
-  appState.botRailEl = (appEl as HTMLElement).querySelector("#bot-rail");
-  appState.botDetailsEl = (appEl as HTMLElement).querySelector("#bot-details");
-  footerEl = (appEl as HTMLElement).querySelector("#sidebar-footer");
-  renderSidebarFooter();
-  renderSidebarTop();
+  const root = appEl as HTMLElement;
+  const main = root.querySelector<HTMLElement>("#main")!;
+  appState.mainEl = main;
   updateSidebarToggleLabels();
   syncSidebarAccessibility(false);
+  return {
+    main,
+    top: root.querySelector<HTMLElement>("#sidebar-top")!,
+    list: root.querySelector<HTMLElement>("#sidebar-body")!,
+    botRail: root.querySelector<HTMLElement>("#bot-rail")!,
+    botDetails: root.querySelector<HTMLElement>("#bot-details")!,
+    footer: root.querySelector<HTMLElement>("#sidebar-footer")!,
+  };
 }
 
 const actionRow = (glyph: IconNode | TemplateResult, label: string, run: (event: MouseEvent) => void, active = false) =>

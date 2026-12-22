@@ -60,6 +60,7 @@
     },
     "plugins/*": {},
     "plugins/portal": {
+      "entry": ["src/sx-server.ts", "src/sx-login.js"],
       "ignoreDependencies": ["nodemailer"]
     },
     "plugins/web-ui": {
